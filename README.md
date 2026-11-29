@@ -36,8 +36,8 @@ Client(s)  ⇄  JSON over WebSocket  ⇄  Isotope  ⇄  Rubidium (physics engine
 ## Installation
 
 ```bash
-git clone <isotope-repo-url>
-cd isotope
+git clone https://github.com/FlyMilk1/Isotope.git
+cd Isotope
 bundle install
 ```
 
@@ -47,8 +47,13 @@ bundle install
 bundle exec ruby server.rb
 ```
 
-By default Isotope listens on port `6464` and serves the WebSocket endpoint
-at `/ws`.
+By default Isotope listens on port `6464`, serves the browser visualizer at `http://localhost:6464/visualization.html`, and exposes the WebSocket endpoint at `/ws` (see [`docs/`](docs/) for UML diagrams and protocol details).
+
+## Testing
+
+```bash
+bundle exec rspec
+```
 
 ## License
 
