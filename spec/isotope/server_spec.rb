@@ -485,6 +485,93 @@ RSpec.describe Isotope::Server do
     ensure
       ws&.close
     end
+
+    it 'supports 3D scenes, Sphere/Box colliders, 3D forces, elastic 3D collisions, broadcasts, and save/load over WebSocket' do
+      client_a = open_ws
+      client_b = open_ws
+
+      created = client_a.request({
+        'action' => 'create_scene',
+        'scene_id' => 'arena_3d',
+        'dimension' => '3d',
+        'scene' => {
+          'rigid_bodies' => {
+            '1' => {
+              'mass' => 'Infinity',
+              'static' => true,
+              'bounciness' => 0.0,
+              'position' => { 'x' => 0.0, 'y' => 0.0, 'z' => 5.0 },
+              'collider' => { 'type' => 'BoxCollider', 'width' => 10.0, 'height' => 10.0, 'depth' => 2.0 }
+            }
+          }
+        }
+      })
+      expect(created['status']).to eq('ok')
+      expect(created['scene']['type']).to eq('Scene3D')
+      expect(created['scene']['rigid_bodies']['1']['collider']).to eq('type' => 'BoxCollider', 'width' => 10.0, 'height' => 10.0, 'depth' => 2.0)
+
+      sub = client_b.request({ 'action' => 'subscribe', 'scene_id' => 'arena_3d' })
+      expect(sub['status']).to eq('ok')
+
+      sphere_res = client_a.request({
+        'action' => 'create_rigidbody',
+        'scene_id' => 'arena_3d',
+        'rigid_body' => {
+          'mass' => 1.0,
+          'bounciness' => 1.0,
+          'position' => { 'x' => 0.0, 'y' => 0.0, 'z' => 3.0 },
+          'velocity' => { 'x' => 0.0, 'y' => 0.0, 'z' => 4.0 },
+          'collider' => { 'type' => 'SphereCollider', 'radius' => 0.5 }
+        }
+      })
+      expect(sphere_res['status']).to eq('ok')
+      sphere_id = sphere_res['rigidbody_id']
+      expect(sphere_res['rigid_body']['type']).to eq('RigidBody3d')
+
+      event1 = client_b.recv_json
+      expect(event1['event']).to eq('rigidbody_created')
+      expect(event1['rigid_body']['collider']).to eq('type' => 'SphereCollider', 'radius' => 0.5)
+
+      forced = client_a.request({
+        'action' => 'add_linear_force',
+        'scene_id' => 'arena_3d',
+        'rigidbody_id' => sphere_id,
+        'force' => { 'x' => 2.0, 'y' => 0.0, 'z' => 0.0 }
+      })
+      expect(forced['status']).to eq('ok')
+      expect(forced['rigid_body']['acceleration']).to eq('x' => 2.0, 'y' => 0.0, 'z' => 0.0)
+
+      last_step = nil
+      5.times do
+        last_step = client_a.request({
+          'action' => 'update',
+          'scene_id' => 'arena_3d',
+          'time_step' => 0.1
+        })
+        expect(last_step['status']).to eq('ok')
+        broadcast_ev = client_b.recv_json
+        expect(broadcast_ev['event']).to eq('scene_updated')
+        expect(broadcast_ev['scene']['type']).to eq('Scene3D')
+      end
+
+      sphere = last_step['scene']['rigid_bodies'][sphere_id.to_s]
+      expect(sphere['velocity']['z']).to be_within(1e-9).of(-4.0)
+      expect(sphere['position']['z']).to be <= 3.5
+      expect(sphere['position']['x']).to be > 0.0
+
+      Tempfile.create(['ws_scene_3d', '.json']) do |file|
+        saved = client_a.request({ 'action' => 'save', 'scene_id' => 'arena_3d', 'file_path' => file.path })
+        expect(saved['status']).to eq('ok')
+
+        loaded = client_a.request({ 'action' => 'load', 'scene_id' => 'arena_3d_copy', 'file_path' => file.path })
+        expect(loaded['status']).to eq('ok')
+        expect(loaded['scene']['type']).to eq('Scene3D')
+        expect(loaded['scene']['rigid_bodies'][sphere_id.to_s]['velocity']['z']).to be_within(1e-9).of(-4.0)
+      end
+    ensure
+      client_a&.close
+      client_b&.close
+    end
   end
 
   describe 'HTTP REST API' do
@@ -554,6 +641,55 @@ RSpec.describe Isotope::Server do
       code, deleted = http_request(:delete, '/scenes/http_scene')
       expect(code).to eq(200)
       expect(deleted['scene_id']).to eq('http_scene')
+    end
+
+    it 'supports full 3D CRUD, 3D forces, and save/load over HTTP REST' do
+      code, created = http_request(:post, '/scenes', {
+        'scene_id' => 'http_3d',
+        'dimension' => 3,
+        'cell_size' => 3.0
+      })
+      expect(code).to eq(201)
+      expect(created['scene']['type']).to eq('Scene3D')
+      expect(created['scene']['cell_size']).to eq(3.0)
+
+      code, body_res = http_request(:post, '/scenes/http_3d/rigid_bodies', {
+        'mass' => 2.0,
+        'position' => { 'x' => 0.0, 'y' => 1.0, 'z' => -2.0 },
+        'collider' => { 'type' => 'BoxCollider', 'width' => 2.0, 'height' => 2.0, 'depth' => 2.0 }
+      })
+      expect(code).to eq(201)
+      body_id = body_res['rigidbody_id']
+      expect(body_res['rigid_body']['type']).to eq('RigidBody3d')
+
+      code, force_res = http_request(:post, "/scenes/http_3d/rigid_bodies/#{body_id}/force", {
+        'x' => 0.0, 'y' => -4.0, 'z' => 6.0
+      })
+      expect(code).to eq(200)
+      expect(force_res['rigid_body']['acceleration']).to eq('x' => 0.0, 'y' => -2.0, 'z' => 3.0)
+
+      code, updated = http_request(:post, '/scenes/http_3d/update', { 'time_step' => 1.0 })
+      expect(code).to eq(200)
+      pos = updated['scene']['rigid_bodies'][body_id.to_s]['position']
+      expect(pos['y']).to be_within(1e-9).of(-1.0)
+      expect(pos['z']).to be_within(1e-9).of(1.0)
+
+      # Mismatched 2D collider returns 400
+      code, bad_col = http_request(:post, '/scenes/http_3d/rigid_bodies', {
+        'collider' => { 'type' => 'CircleCollider', 'radius' => 1.0 }
+      })
+      expect(code).to eq(400)
+      expect(bad_col['status']).to eq('error')
+
+      Tempfile.create(['http_scene_3d', '.json']) do |file|
+        code, = http_request(:post, '/scenes/http_3d/save', { 'file_path' => file.path })
+        expect(code).to eq(200)
+
+        code, loaded = http_request(:post, '/scenes/http_3d_loaded/load', { 'file_path' => file.path })
+        expect(code).to eq(200)
+        expect(loaded['scene']['type']).to eq('Scene3D')
+        expect(loaded['scene']['rigid_bodies'][body_id.to_s]['position']['z']).to be_within(1e-9).of(1.0)
+      end
     end
   end
 end

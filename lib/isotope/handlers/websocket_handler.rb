@@ -152,6 +152,8 @@ module Isotope
         scene_data = msg['scene'] || (msg['rigid_bodies'] ? { 'rigid_bodies' => msg['rigid_bodies'] } : nil)
         kwargs = { id: msg['scene_id'] || msg['id'], scene_data: scene_data }
         kwargs[:cell_size] = msg['cell_size'] if msg.key?('cell_size')
+        dimension = extract_scene_dimension(msg)
+        kwargs[:dimension] = dimension unless dimension.nil?
         scene_id, scene = @scene_manager.create_scene(**kwargs)
         subscribe_client(client, scene_id) unless msg['subscribe'] == false
         {
@@ -160,6 +162,15 @@ module Isotope
           'scene_id' => scene_id,
           'scene' => Serializer.serialize_scene(scene)
         }
+      end
+
+      def extract_scene_dimension(msg)
+        return msg['dimension'] if msg.key?('dimension') && !msg['dimension'].nil?
+        return msg['dimensions'] if msg.key?('dimensions') && !msg['dimensions'].nil?
+        return msg['scene_type'] if msg.key?('scene_type') && !msg['scene_type'].nil?
+        return msg['type'] if (msg['action'] || msg['method']) && msg.key?('type') && !msg['type'].nil?
+
+        nil
       end
 
       def handle_create_rigidbody(client, msg)

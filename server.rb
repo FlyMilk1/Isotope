@@ -18,6 +18,8 @@ server.start
 puts "Isotope server listening on http://localhost:#{port}"
 puts "  WebSocket endpoint: ws://localhost:#{port}/ws"
 puts "  HTTP API endpoint:  http://localhost:#{port}/scenes"
+puts "  2D visualization:   http://localhost:#{port}/visualization.html"
+puts "  3D visualization:   http://localhost:#{port}/visualization_3d.html"
 
 stop_requested = false
 %w[INT TERM].each do |sig|

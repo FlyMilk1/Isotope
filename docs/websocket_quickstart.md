@@ -54,18 +54,50 @@ ws.onmessage = (event) => {
 };
 ```
 
-## 3. Supported Actions
+## 3. 3D Scenes (`Scene3D`)
+
+Pass `"dimension": "3d"` (or `"scene": { "type": "Scene3D", ... }`) when creating a scene to use 3D vectors (`{ x, y, z }`), `SphereCollider`, and `BoxCollider`:
+
+```js
+// 1. Create a 3D scene
+ws.send(JSON.stringify({ action: "create_scene", scene_id: "arena_3d", dimension: "3d" }));
+
+// 2. Add a 3D rigid body with a SphereCollider or BoxCollider
+ws.send(JSON.stringify({
+  action: "create_rigidbody",
+  scene_id: "arena_3d",
+  rigid_body: {
+    mass: 1.5,
+    bounciness: 0.9,
+    position: { x: 0, y: 3, z: 0 },
+    collider: { type: "SphereCollider", radius: 0.5 }
+  }
+}));
+
+// 3. Apply a 3D force and step the simulation
+ws.send(JSON.stringify({
+  action: "add_linear_force",
+  scene_id: "arena_3d",
+  rigidbody_id: 1,
+  force: { x: 0.0, y: -14.7, z: 2.0 }
+}));
+
+ws.send(JSON.stringify({ action: "update", scene_id: "arena_3d", time_step: 0.016 }));
+```
+
+## 4. Supported Actions
 
 | Action | Key Fields | Description |
 | :--- | :--- | :--- |
 | `ping` | — | Health check (`pong`) |
-| `create_scene` | `scene_id` (opt.), `scene` (opt.) | Create a new scene |
+| `create_scene` | `scene_id` (opt.), `dimension` (`"2d"` / `"3d"`, opt.), `scene` (opt.), `cell_size` (opt.) | Create a new 2D or 3D scene |
 | `get_scene` / `list_scenes` | `scene_id` (for `get_scene`) | Fetch scene snapshot(s) |
 | `delete_scene` | `scene_id` | Remove a scene |
-| `create_rigidbody` | `scene_id`, `rigid_body` | Add a body to a scene |
+| `create_rigidbody` | `scene_id`, `rigid_body` | Add a 2D or 3D body matching the scene |
 | `get_rigidbody` / `remove_rigidbody` | `scene_id`, `rigidbody_id` | Read or remove a body |
-| `add_linear_force` | `scene_id`, `rigidbody_id`, `force` | Apply `{ x, y }` force |
+| `add_linear_force` | `scene_id`, `rigidbody_id`, `force` | Apply `{ x, y }` (2D) or `{ x, y, z }` (3D) force |
 | `update` (or `step`) | `scene_id`, `time_step` (opt., default `1/60`) | Step scene & broadcast |
+| `set_cell_size` | `scene_id`, `cell_size` (`null` for auto) | Configure broad-phase spatial grid cell size |
 | `update_all` | `time_step` (opt.) | Step all scenes |
-| `save` / `load` | `scene_id`, `file_path` | Save or load scene JSON |
+| `save` / `load` | `scene_id`, `file_path` | Save or load 2D/3D scene JSON |
 | `subscribe` / `unsubscribe` | `scene_id` | Listen/stop listening to scene broadcasts |
