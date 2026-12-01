@@ -1,0 +1,1182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Isotope — 3D Bouncy Boxes &amp; Spheres Visualization</title>
+  <link rel="icon" href="data:," />
+  <style>
+    :root {
+      --bg: #0b101b;
+      --panel: #131a2a;
+      --panel-alt: #182135;
+      --border: #26324d;
+      --text: #e6edf7;
+      --muted: #8fa1c2;
+      --accent: #38bdf8;
+      --accent-hover: #0ea5e9;
+      --ok: #34d399;
+      --warn: #fbbf24;
+      --err: #f87171;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      padding: 16px 20px 28px;
+      background: radial-gradient(circle at top, #121b2e 0%, var(--bg) 65%);
+      color: var(--text);
+      font-family: var(--sans);
+      font-size: 14px;
+      line-height: 1.4;
+    }
+
+    .container {
+      max-width: 1220px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 16px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+    }
+
+    .title-group h1 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 650;
+      letter-spacing: 0.2px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .title-group p {
+      margin: 2px 0 0;
+      color: var(--muted);
+      font-size: 12.5px;
+    }
+
+    .mode-link {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--accent);
+      text-decoration: none;
+      padding: 2px 8px;
+      border-radius: 6px;
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      background: rgba(56, 189, 248, 0.08);
+    }
+
+    .mode-link:hover {
+      background: rgba(56, 189, 248, 0.16);
+    }
+
+    .conn-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--panel-alt);
+    }
+
+    .badge .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--muted);
+    }
+
+    .badge.connected { color: var(--ok); border-color: rgba(52, 211, 153, 0.35); }
+    .badge.connected .dot { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+    .badge.connecting { color: var(--warn); border-color: rgba(251, 191, 36, 0.35); }
+    .badge.connecting .dot { background: var(--warn); }
+    .badge.error, .badge.disconnected { color: var(--err); border-color: rgba(248, 113, 113, 0.35); }
+    .badge.error .dot, .badge.disconnected .dot { background: var(--err); }
+
+    input[type="text"], input[type="number"] {
+      background: #0d1320;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 10px;
+      font-family: var(--mono);
+      font-size: 12.5px;
+    }
+
+    input[type="text"] { width: 225px; }
+    input[type="number"] { width: 62px; text-align: center; }
+
+    button {
+      background: var(--panel-alt);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 12px;
+      font-size: 13px;
+      font-weight: 550;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+
+    button:hover:not(:disabled) { background: #222e49; border-color: #3c4f7a; }
+    button.primary { background: #0284c7; border-color: #0ea5e9; color: #fff; }
+    button.primary:hover:not(:disabled) { background: var(--accent-hover); }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    .banner {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 14px;
+      border-radius: 8px;
+      background: rgba(248, 113, 113, 0.1);
+      border: 1px solid rgba(248, 113, 113, 0.35);
+      color: #fecaca;
+      font-size: 13px;
+    }
+
+    .banner.visible { display: flex; }
+    .banner code {
+      background: rgba(0, 0, 0, 0.35);
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-family: var(--mono);
+      color: #fff;
+    }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px 14px;
+      padding: 11px 16px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+    }
+
+    .control-group { display: flex; align-items: center; gap: 8px; }
+    .divider { width: 1px; height: 24px; background: var(--border); }
+
+    label.inline {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      color: var(--muted);
+      font-size: 12.5px;
+      user-select: none;
+    }
+
+    label.inline strong {
+      color: var(--text);
+      font-family: var(--mono);
+      font-weight: 600;
+      min-width: 34px;
+    }
+
+    input[type="range"] { accent-color: var(--accent); width: 105px; cursor: pointer; }
+    input[type="checkbox"] { accent-color: var(--accent); cursor: pointer; }
+
+    .telemetry {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 8px;
+    }
+
+    .stat-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 12px;
+    }
+
+    .stat-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      color: var(--muted);
+    }
+
+    .stat-value {
+      margin-top: 2px;
+      font-family: var(--mono);
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .arena-wrap {
+      position: relative;
+      background: #070b14;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.4);
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      aspect-ratio: 16 / 9.5;
+      cursor: grab;
+    }
+
+    canvas:active { cursor: grabbing; }
+
+    .arena-hint {
+      position: absolute;
+      right: 12px;
+      bottom: 10px;
+      font-size: 11.5px;
+      color: rgba(230, 237, 247, 0.62);
+      background: rgba(11, 16, 27, 0.78);
+      padding: 3px 8px;
+      border-radius: 5px;
+      pointer-events: none;
+    }
+
+    .table-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+
+    .table-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 9px 14px;
+      border-bottom: 1px solid var(--border);
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .table-header span { font-size: 12px; font-weight: 400; color: var(--muted); }
+    .table-scroll { overflow-x: auto; max-height: 260px; }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-family: var(--mono);
+      font-size: 12px;
+    }
+
+    th, td {
+      padding: 7px 12px;
+      text-align: left;
+      border-bottom: 1px solid rgba(38, 50, 77, 0.55);
+      white-space: nowrap;
+    }
+
+    th {
+      position: sticky;
+      top: 0;
+      background: var(--panel-alt);
+      color: var(--muted);
+      font-family: var(--sans);
+      font-size: 11.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+    }
+
+    tbody tr:hover { background: rgba(56, 189, 248, 0.06); }
+
+    .swatch {
+      display: inline-block;
+      width: 10px;
+      height: 10px;
+      border-radius: 2px;
+      margin-right: 6px;
+      vertical-align: middle;
+    }
+
+    .swatch.sphere { border-radius: 50%; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="title-group">
+        <h1>
+          Isotope 3D Physics Visualization
+          <a class="mode-link" href="./visualization.html">Switch to 2D &rarr;</a>
+        </h1>
+        <p>Authoritative 3D rigid-body &amp; elastic collision simulation computed server-side by Isotope (Rubidium Scene3D) over WebSocket</p>
+      </div>
+      <div class="conn-bar">
+        <span id="connBadge" class="badge disconnected"><span class="dot"></span><span id="connText">Disconnected</span></span>
+        <input id="wsUrl" type="text" aria-label="WebSocket URL" />
+        <button id="connectBtn" class="primary" type="button">Connect</button>
+      </div>
+    </header>
+
+    <div id="serverHint" class="banner visible">
+      <div>
+        <strong id="hintTitle">Not connected to Isotope server.</strong>
+        <span id="hintDetail">Start the server with <code>bundle exec ruby server.rb</code> and click Connect.</span>
+      </div>
+    </div>
+
+    <section class="controls">
+      <div class="control-group">
+        <button id="playPauseBtn" class="primary" type="button" disabled>Pause</button>
+        <button id="stepBtn" type="button" disabled>Step (1 tick)</button>
+        <button id="resetBtn" type="button" disabled>Reset &amp; Randomize</button>
+      </div>
+
+      <div class="divider"></div>
+
+      <div class="control-group">
+        <button id="addBoxBtn" type="button" disabled>+ Box</button>
+        <button id="addSphereBtn" type="button" disabled>+ Sphere</button>
+      </div>
+
+      <div class="divider"></div>
+
+      <div class="control-group">
+        <label class="inline">Boxes
+          <input id="boxesCount" type="number" min="0" max="15" value="4" />
+        </label>
+        <label class="inline">Spheres
+          <input id="spheresCount" type="number" min="0" max="15" value="4" />
+        </label>
+        <label class="inline">Bounciness
+          <input id="bouncinessSlider" type="range" min="0" max="1" step="0.05" value="0.95" />
+          <strong id="bouncinessVal">0.95</strong>
+        </label>
+        <label class="inline">
+          <input id="gravityToggle" type="checkbox" checked /> Gravity (-9.8 y)
+        </label>
+      </div>
+
+      <div class="divider"></div>
+
+      <div class="control-group">
+        <label class="inline"><input id="autoOrbitToggle" type="checkbox" checked /> Auto Orbit</label>
+        <label class="inline"><input id="showFloorGrid" type="checkbox" checked /> Floor Grid</label>
+        <label class="inline"><input id="showVel" type="checkbox" checked /> Velocities</label>
+        <label class="inline"><input id="showTrails" type="checkbox" checked /> Trails</label>
+        <label class="inline"><input id="showIds" type="checkbox" checked /> IDs</label>
+      </div>
+    </section>
+
+    <section class="telemetry">
+      <div class="stat-card">
+        <div class="stat-label">Scene ID (3D)</div>
+        <div class="stat-value" id="statSceneId">&mdash;</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Tick</div>
+        <div class="stat-value" id="statTick">0</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Server RTT (ms)</div>
+        <div class="stat-value" id="statRtt">&mdash;</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">FPS</div>
+        <div class="stat-value" id="statFps">0</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Dynamic Bodies</div>
+        <div class="stat-value" id="statBodies">0</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Total Kinetic Energy</div>
+        <div class="stat-value" id="statKe">0.00</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Broad Grid Cell</div>
+        <div class="stat-value" id="statGridSize">&mdash;</div>
+      </div>
+    </section>
+
+    <div class="arena-wrap">
+      <canvas id="arena"></canvas>
+      <div class="arena-hint">Drag to orbit camera &bull; Scroll to zoom &bull; Space: Play/Pause</div>
+    </div>
+
+    <section class="table-card">
+      <div class="table-header">
+        <div>Dynamic 3D Bodies (Live Isotope Scene3D Snapshot)</div>
+        <span>Box Arena: x,z &isin; [-7, 7], y &isin; [-5, 5] &bull; Zero client-side physics</span>
+      </div>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Shape</th>
+              <th>Size</th>
+              <th>Position (x, y, z)</th>
+              <th>Velocity (vx, vy, vz)</th>
+              <th>Speed</th>
+              <th>Mass</th>
+              <th>Bounciness</th>
+            </tr>
+          </thead>
+          <tbody id="bodiesTableBody">
+            <tr><td colspan="8" style="color: var(--muted); text-align: center;">Waiting for Isotope Scene3D snapshot...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      // 3D Arena bounds (pure configuration — zero client-side physics integration)
+      const HALF_X = 7.0;
+      const HALF_Y = 5.0;
+      const HALF_Z = 7.0;
+      const WALL_T = 2.0;
+      const FIXED_DT = 1 / 60;
+      const GRAVITY_Y = -9.8;
+      const TRAIL_MAX = 18;
+
+      const PALETTE = [
+        '#38bdf8', '#fb7185', '#34d399', '#fbbf24',
+        '#2dd4bf', '#60a5fa', '#fb923c', '#a3e635',
+        '#f472b6', '#facc15', '#22d3ee', '#4ade80'
+      ];
+
+      // DOM refs
+      const connBadge = document.getElementById('connBadge');
+      const connText = document.getElementById('connText');
+      const wsUrlInput = document.getElementById('wsUrl');
+      const connectBtn = document.getElementById('connectBtn');
+      const serverHint = document.getElementById('serverHint');
+      const hintTitle = document.getElementById('hintTitle');
+      const hintDetail = document.getElementById('hintDetail');
+
+      const playPauseBtn = document.getElementById('playPauseBtn');
+      const stepBtn = document.getElementById('stepBtn');
+      const resetBtn = document.getElementById('resetBtn');
+      const addBoxBtn = document.getElementById('addBoxBtn');
+      const addSphereBtn = document.getElementById('addSphereBtn');
+
+      const boxesCountInput = document.getElementById('boxesCount');
+      const spheresCountInput = document.getElementById('spheresCount');
+      const bouncinessSlider = document.getElementById('bouncinessSlider');
+      const bouncinessVal = document.getElementById('bouncinessVal');
+      const gravityToggle = document.getElementById('gravityToggle');
+      const autoOrbitToggle = document.getElementById('autoOrbitToggle');
+      const showFloorGridToggle = document.getElementById('showFloorGrid');
+      const showVelToggle = document.getElementById('showVel');
+      const showTrailsToggle = document.getElementById('showTrails');
+      const showIdsToggle = document.getElementById('showIds');
+
+      const statSceneId = document.getElementById('statSceneId');
+      const statTick = document.getElementById('statTick');
+      const statRtt = document.getElementById('statRtt');
+      const statFps = document.getElementById('statFps');
+      const statBodies = document.getElementById('statBodies');
+      const statKe = document.getElementById('statKe');
+      const statGridSize = document.getElementById('statGridSize');
+      const bodiesTableBody = document.getElementById('bodiesTableBody');
+
+      const canvas = document.getElementById('arena');
+      const ctx = canvas.getContext('2d');
+
+      // Camera orbit state
+      let camYaw = 0.62;
+      let camPitch = 0.36;
+      let camDist = 23.0;
+      let dragging = false;
+      let lastMouseX = 0;
+      let lastMouseY = 0;
+
+      // Session state
+      let ws = null;
+      let connected = false;
+      let sceneReady = false;
+      let isPlaying = true;
+      let stepInFlight = false;
+      let currentSceneId = generateSceneId();
+      let requestSeq = 1;
+      const pendingRequests = new Map();
+
+      let latestScene = null;
+      let tickCount = 0;
+      let lastRttMs = null;
+      let trails = new Map();
+
+      let lastRafTime = performance.now();
+      let accumulator = 0;
+      let fpsFrames = 0;
+      let fpsWindowStart = performance.now();
+      let currentFps = 0;
+
+      function generateSceneId() {
+        return `arena_3d_${Math.random().toString(36).slice(2, 8)}`;
+      }
+
+      function defaultWsUrl() {
+        if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
+          const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+          return `${proto}//${window.location.host}/ws`;
+        }
+        return 'ws://localhost:6464/ws';
+      }
+
+      function randRange(min, max) { return min + Math.random() * (max - min); }
+      function round2(n) { return Math.round(n * 100) / 100; }
+
+      function clampCount(el) {
+        const v = Math.max(0, Math.min(15, parseInt(el.value, 10) || 0));
+        el.value = String(v);
+        return v;
+      }
+
+      function bodyColor(id) {
+        const n = parseInt(String(id), 10);
+        return PALETTE[(Number.isNaN(n) ? 0 : Math.abs(n - 7)) % PALETTE.length];
+      }
+
+      function buildWallBodies3D() {
+        const wSpan = HALF_X * 2 + WALL_T * 2;
+        const hSpan = HALF_Y * 2 + WALL_T * 2;
+        const dSpan = HALF_Z * 2 + WALL_T * 2;
+        const base = { mass: 'Infinity', static: true, bounciness: 0.0, drag: 0.0, rotation: { x: 0, y: 0, z: 0 } };
+        return [
+          // Floor & Ceiling (Y)
+          { ...base, position: { x: 0, y: -(HALF_Y + WALL_T / 2), z: 0 }, collider: { type: 'BoxCollider', width: wSpan, height: WALL_T, depth: dSpan } },
+          { ...base, position: { x: 0, y: HALF_Y + WALL_T / 2, z: 0 }, collider: { type: 'BoxCollider', width: wSpan, height: WALL_T, depth: dSpan } },
+          // Left & Right (X)
+          { ...base, position: { x: -(HALF_X + WALL_T / 2), y: 0, z: 0 }, collider: { type: 'BoxCollider', width: WALL_T, height: hSpan, depth: dSpan } },
+          { ...base, position: { x: HALF_X + WALL_T / 2, y: 0, z: 0 }, collider: { type: 'BoxCollider', width: WALL_T, height: hSpan, depth: dSpan } },
+          // Back & Front (Z)
+          { ...base, position: { x: 0, y: 0, z: -(HALF_Z + WALL_T / 2) }, collider: { type: 'BoxCollider', width: wSpan, height: hSpan, depth: WALL_T } },
+          { ...base, position: { x: 0, y: 0, z: HALF_Z + WALL_T / 2 }, collider: { type: 'BoxCollider', width: wSpan, height: hSpan, depth: WALL_T } }
+        ];
+      }
+
+      function makeRandomBody3D(shape) {
+        let collider;
+        let mass;
+        let margin;
+        if (shape === 'box') {
+          const w = round2(randRange(1.2, 1.9));
+          const h = round2(randRange(1.2, 1.9));
+          const d = round2(randRange(1.2, 1.9));
+          collider = { type: 'BoxCollider', width: w, height: h, depth: d };
+          mass = round2(Math.max(1.0, w * h * d * 0.5));
+          margin = Math.max(w, h, d) * 0.65;
+        } else {
+          const radius = round2(randRange(0.65, 1.0));
+          collider = { type: 'SphereCollider', radius };
+          mass = round2(Math.max(1.0, (4 / 3) * Math.PI * radius * radius * radius * 0.5));
+          margin = radius + 0.3;
+        }
+
+        const position = {
+          x: round2(randRange(-(HALF_X - margin), HALF_X - margin)),
+          y: round2(randRange(-(HALF_Y - margin), HALF_Y - margin)),
+          z: round2(randRange(-(HALF_Z - margin), HALF_Z - margin))
+        };
+
+        const theta = randRange(0, Math.PI * 2);
+        const phi = randRange(-0.7, 0.7);
+        const speed = randRange(4.0, 8.5);
+
+        return {
+          mass,
+          static: false,
+          bounciness: parseFloat(bouncinessSlider.value),
+          drag: 0.0,
+          position,
+          rotation: { x: 0, y: 0, z: 0 },
+          velocity: {
+            x: round2(Math.cos(theta) * Math.cos(phi) * speed),
+            y: round2(Math.sin(phi) * speed),
+            z: round2(Math.sin(theta) * Math.cos(phi) * speed)
+          },
+          acceleration: {
+            x: 0.0,
+            y: gravityToggle.checked ? GRAVITY_Y : 0.0,
+            z: 0.0
+          },
+          collider
+        };
+      }
+
+      function buildInitialBodies3D() {
+        const walls = buildWallBodies3D();
+        const boxes = clampCount(boxesCountInput);
+        const spheres = clampCount(spheresCountInput);
+        const dynamic = [];
+        for (let i = 0; i < boxes; i += 1) dynamic.push(makeRandomBody3D('box'));
+        for (let i = 0; i < spheres; i += 1) dynamic.push(makeRandomBody3D('sphere'));
+        return walls.concat(dynamic);
+      }
+
+      // WebSocket RPC helper
+      function setConnectionUi(state, text) {
+        connBadge.className = `badge ${state}`;
+        connText.textContent = text;
+        const ok = state === 'connected';
+        playPauseBtn.disabled = !ok;
+        stepBtn.disabled = !ok;
+        resetBtn.disabled = !ok;
+        addBoxBtn.disabled = !ok;
+        addSphereBtn.disabled = !ok;
+        serverHint.classList.toggle('visible', !ok);
+      }
+
+      function sendRequest(payload) {
+        return new Promise((resolve, reject) => {
+          if (!ws || ws.readyState !== WebSocket.OPEN) {
+            reject(new Error('WebSocket not open'));
+            return;
+          }
+          const reqId = `r3d_${requestSeq++}`;
+          const sentAt = performance.now();
+          pendingRequests.set(reqId, { resolve, reject, sentAt });
+          ws.send(JSON.stringify({ ...payload, request_id: reqId }));
+        });
+      }
+
+      async function createFreshScene() {
+        if (!connected) return;
+        sceneReady = false;
+        stepInFlight = false;
+        const oldId = currentSceneId;
+        currentSceneId = generateSceneId();
+        trails.clear();
+        tickCount = 0;
+
+        try {
+          const res = await sendRequest({
+            action: 'create_scene',
+            scene_id: currentSceneId,
+            dimension: '3d',
+            scene: { type: 'Scene3D', rigid_bodies: buildInitialBodies3D() }
+          });
+          latestScene = res.scene;
+          sceneReady = true;
+          statSceneId.textContent = String(currentSceneId);
+          updateTableAndStats();
+          if (oldId) {
+            sendRequest({ action: 'delete_scene', scene_id: oldId }).catch(() => {});
+          }
+        } catch (err) {
+          hintTitle.textContent = 'Scene3D creation failed.';
+          hintDetail.textContent = err.message;
+          serverHint.classList.add('visible');
+        }
+      }
+
+      async function stepOnce() {
+        if (!connected || !sceneReady || stepInFlight) return;
+        stepInFlight = true;
+        try {
+          const res = await sendRequest({
+            action: 'update',
+            scene_id: currentSceneId,
+            time_step: FIXED_DT
+          });
+          latestScene = res.scene;
+          tickCount += 1;
+          recordTrails();
+          updateTableAndStats();
+        } catch (_) {
+          // Ignore transient disconnect
+        } finally {
+          stepInFlight = false;
+        }
+      }
+
+      async function spawnDynamicBody(shape) {
+        if (!connected || !sceneReady) return;
+        try {
+          await sendRequest({
+            action: 'create_rigidbody',
+            scene_id: currentSceneId,
+            rigid_body: makeRandomBody3D(shape)
+          });
+          const res = await sendRequest({ action: 'get_scene', scene_id: currentSceneId });
+          latestScene = res.scene;
+          updateTableAndStats();
+        } catch (_) {}
+      }
+
+      function connect() {
+        if (ws) {
+          try { ws.close(); } catch (_) {}
+          ws = null;
+        }
+        pendingRequests.forEach(({ reject }) => reject(new Error('Reconnecting')));
+        pendingRequests.clear();
+
+        const url = wsUrlInput.value.trim() || defaultWsUrl();
+        wsUrlInput.value = url;
+        setConnectionUi('connecting', 'Connecting...');
+
+        ws = new WebSocket(url);
+        ws.onopen = () => {
+          connected = true;
+          setConnectionUi('connected', 'Connected');
+          connectBtn.textContent = 'Reconnect';
+          createFreshScene();
+        };
+        ws.onmessage = (event) => {
+          let msg;
+          try { msg = JSON.parse(event.data); } catch (_) { return; }
+          if (msg.request_id && pendingRequests.has(msg.request_id)) {
+            const entry = pendingRequests.get(msg.request_id);
+            pendingRequests.delete(msg.request_id);
+            lastRttMs = performance.now() - entry.sentAt;
+            if (msg.status === 'ok') entry.resolve(msg);
+            else entry.reject(new Error(msg.error || 'Server error'));
+          } else if (msg.event === 'scene_updated' && msg.scene_id === currentSceneId) {
+            latestScene = msg.scene;
+            recordTrails();
+            updateTableAndStats();
+          }
+        };
+        ws.onerror = () => {
+          setConnectionUi('error', 'Connection Error');
+          hintTitle.textContent = 'Unable to connect to Isotope WebSocket.';
+          hintDetail.innerHTML = 'Start the server with <code>bundle exec ruby server.rb</code> and click Connect.';
+        };
+        ws.onclose = () => {
+          connected = false;
+          sceneReady = false;
+          stepInFlight = false;
+          setConnectionUi('disconnected', 'Disconnected');
+        };
+      }
+
+      function getDynamicEntries() {
+        if (!latestScene || !latestScene.rigid_bodies) return [];
+        return Object.entries(latestScene.rigid_bodies).filter(([, b]) => !b.static);
+      }
+
+      function recordTrails() {
+        const dynamic = getDynamicEntries();
+        const activeIds = new Set();
+        for (const [id, b] of dynamic) {
+          activeIds.add(id);
+          if (!trails.has(id)) trails.set(id, []);
+          const arr = trails.get(id);
+          arr.push({ x: b.position.x, y: b.position.y, z: b.position.z });
+          if (arr.length > TRAIL_MAX) arr.shift();
+        }
+        for (const key of Array.from(trails.keys())) {
+          if (!activeIds.has(key)) trails.delete(key);
+        }
+      }
+
+      function updateTableAndStats() {
+        const dynamic = getDynamicEntries();
+        statTick.textContent = String(tickCount);
+        statRtt.textContent = lastRttMs == null ? '—' : lastRttMs.toFixed(2);
+        statBodies.textContent = String(dynamic.length);
+        if (latestScene && latestScene.effective_cell_size != null) {
+          statGridSize.textContent = Number(latestScene.effective_cell_size).toFixed(2);
+        }
+
+        let ke = 0;
+        const rows = [];
+        for (const [id, b] of dynamic) {
+          const vx = b.velocity ? b.velocity.x : 0;
+          const vy = b.velocity ? b.velocity.y : 0;
+          const vz = b.velocity ? b.velocity.z : 0;
+          const speed = Math.hypot(vx, vy, vz);
+          const mass = typeof b.mass === 'number' ? b.mass : 1;
+          ke += 0.5 * mass * speed * speed;
+
+          const col = b.collider || {};
+          const isSphere = col.type === 'SphereCollider';
+          const sizeStr = isSphere
+            ? `r=${Number(col.radius).toFixed(2)}`
+            : `${Number(col.width).toFixed(1)}×${Number(col.height).toFixed(1)}×${Number(col.depth).toFixed(1)}`;
+          const color = bodyColor(id);
+
+          rows.push(`
+            <tr>
+              <td><span class="swatch ${isSphere ? 'sphere' : ''}" style="background:${color}"></span>#${id}</td>
+              <td>${isSphere ? 'Sphere' : 'Box'}</td>
+              <td>${sizeStr}</td>
+              <td>(${b.position.x.toFixed(2)}, ${b.position.y.toFixed(2)}, ${b.position.z.toFixed(2)})</td>
+              <td>(${vx.toFixed(2)}, ${vy.toFixed(2)}, ${vz.toFixed(2)})</td>
+              <td>${speed.toFixed(2)}</td>
+              <td>${mass.toFixed(2)}</td>
+              <td>${Number(b.bounciness || 0).toFixed(2)}</td>
+            </tr>
+          `);
+        }
+
+        statKe.textContent = ke.toFixed(2);
+        bodiesTableBody.innerHTML = rows.length
+          ? rows.join('')
+          : '<tr><td colspan="8" style="color: var(--muted); text-align: center;">No dynamic 3D bodies in scene.</td></tr>';
+      }
+
+      // =========================================================================
+      // PURE CANVAS 3D PERSPECTIVE RENDERER (ORBIT CAMERA + PAINTER DEPTH SORT)
+      // =========================================================================
+      function project3D(x, y, z, w, h) {
+        const cosY = Math.cos(camYaw);
+        const sinY = Math.sin(camYaw);
+        const cosP = Math.cos(camPitch);
+        const sinP = Math.sin(camPitch);
+
+        // Rotate around Y (yaw)
+        const rx = x * cosY - z * sinY;
+        const rz0 = x * sinY + z * cosY;
+        // Rotate around X (pitch)
+        const ry = y * cosP - rz0 * sinP;
+        const rz = y * sinP + rz0 * cosP;
+
+        const zCam = rz + camDist;
+        const focal = Math.min(w, h) * 1.05;
+        const scale = focal / Math.max(1.0, zCam);
+        return {
+          sx: w * 0.5 + rx * scale,
+          sy: h * 0.5 - ry * scale,
+          scale,
+          depth: zCam
+        };
+      }
+
+      function drawLine3D(a, b, w, h) {
+        const pa = project3D(a.x, a.y, a.z, w, h);
+        const pb = project3D(b.x, b.y, b.z, w, h);
+        ctx.beginPath();
+        ctx.moveTo(pa.sx, pa.sy);
+        ctx.lineTo(pb.sx, pb.sy);
+        ctx.stroke();
+      }
+
+      function drawArenaCage(w, h) {
+        // Optional floor grid at y = -HALF_Y
+        if (showFloorGridToggle.checked) {
+          ctx.strokeStyle = 'rgba(56, 189, 248, 0.12)';
+          ctx.lineWidth = 1;
+          for (let gx = -HALF_X; gx <= HALF_X; gx += 2) {
+            drawLine3D({ x: gx, y: -HALF_Y, z: -HALF_Z }, { x: gx, y: -HALF_Y, z: HALF_Z }, w, h);
+          }
+          for (let gz = -HALF_Z; gz <= HALF_Z; gz += 2) {
+            drawLine3D({ x: -HALF_X, y: -HALF_Y, z: gz }, { x: HALF_X, y: -HALF_Y, z: gz }, w, h);
+          }
+        }
+
+        // 12 edges of the 3D arena bounding box
+        const corners = [
+          { x: -HALF_X, y: -HALF_Y, z: -HALF_Z },
+          { x: HALF_X, y: -HALF_Y, z: -HALF_Z },
+          { x: HALF_X, y: HALF_Y, z: -HALF_Z },
+          { x: -HALF_X, y: HALF_Y, z: -HALF_Z },
+          { x: -HALF_X, y: -HALF_Y, z: HALF_Z },
+          { x: HALF_X, y: -HALF_Y, z: HALF_Z },
+          { x: HALF_X, y: HALF_Y, z: HALF_Z },
+          { x: -HALF_X, y: HALF_Y, z: HALF_Z }
+        ];
+        const edges = [
+          [0, 1], [1, 2], [2, 3], [3, 0],
+          [4, 5], [5, 6], [6, 7], [7, 4],
+          [0, 4], [1, 5], [2, 6], [3, 7]
+        ];
+
+        ctx.strokeStyle = 'rgba(143, 161, 194, 0.35)';
+        ctx.lineWidth = 1.4;
+        for (const [i, j] of edges) {
+          drawLine3D(corners[i], corners[j], w, h);
+        }
+
+        // RGB origin axes indicator in floor corner
+        const o = { x: -HALF_X, y: -HALF_Y, z: -HALF_Z };
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = '#f87171';
+        drawLine3D(o, { x: o.x + 2, y: o.y, z: o.z }, w, h);
+        ctx.strokeStyle = '#34d399';
+        drawLine3D(o, { x: o.x, y: o.y + 2, z: o.z }, w, h);
+        ctx.strokeStyle = '#38bdf8';
+        drawLine3D(o, { x: o.x, y: o.y, z: o.z + 2 }, w, h);
+      }
+
+      function drawBox3D(body, color, id, w, h) {
+        const hw = (body.collider.width || 1) / 2;
+        const hh = (body.collider.height || 1) / 2;
+        const hd = (body.collider.depth || 1) / 2;
+        const { x, y, z } = body.position;
+
+        const verts = [
+          { x: x - hw, y: y - hh, z: z - hd },
+          { x: x + hw, y: y - hh, z: z - hd },
+          { x: x + hw, y: y + hh, z: z - hd },
+          { x: x - hw, y: y + hh, z: z - hd },
+          { x: x - hw, y: y - hh, z: z + hd },
+          { x: x + hw, y: y - hh, z: z + hd },
+          { x: x + hw, y: y + hh, z: z + hd },
+          { x: x - hw, y: y + hh, z: z + hd }
+        ].map((v) => project3D(v.x, v.y, v.z, w, h));
+
+        const faces = [
+          { idx: [0, 1, 2, 3], shade: 0.20 },
+          { idx: [4, 5, 6, 7], shade: 0.34 },
+          { idx: [0, 1, 5, 4], shade: 0.14 },
+          { idx: [2, 3, 7, 6], shade: 0.42 },
+          { idx: [1, 2, 6, 5], shade: 0.28 },
+          { idx: [0, 3, 7, 4], shade: 0.24 }
+        ];
+
+        // Sort faces back-to-front by average depth
+        faces.sort((a, b) => {
+          const da = a.idx.reduce((s, k) => s + verts[k].depth, 0);
+          const db = b.idx.reduce((s, k) => s + verts[k].depth, 0);
+          return db - da;
+        });
+
+        for (const f of faces) {
+          ctx.beginPath();
+          f.idx.forEach((k, i) => {
+            if (i === 0) ctx.moveTo(verts[k].sx, verts[k].sy);
+            else ctx.lineTo(verts[k].sx, verts[k].sy);
+          });
+          ctx.closePath();
+          ctx.fillStyle = hexToRgba(color, f.shade);
+          ctx.fill();
+          ctx.strokeStyle = color;
+          ctx.lineWidth = 1.4;
+          ctx.stroke();
+        }
+
+        if (showIdsToggle.checked) {
+          const c = project3D(x, y, z, w, h);
+          ctx.fillStyle = '#ffffff';
+          ctx.font = 'bold 11px ui-monospace, monospace';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(`#${id}`, c.sx, c.sy);
+        }
+      }
+
+      function drawSphere3D(body, color, id, w, h) {
+        const { x, y, z } = body.position;
+        const p = project3D(x, y, z, w, h);
+        const rPx = Math.max(4, (body.collider.radius || 0.5) * p.scale);
+
+        // Floor shadow projection for strong 3D depth cue
+        const sh = project3D(x, -HALF_Y, z, w, h);
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+        ctx.beginPath();
+        ctx.ellipse(sh.sx, sh.sy, rPx * 0.78, rPx * 0.32, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        const grad = ctx.createRadialGradient(
+          p.sx - rPx * 0.32, p.sy - rPx * 0.32, rPx * 0.1,
+          p.sx, p.sy, rPx
+        );
+        grad.addColorStop(0, '#ffffff');
+        grad.addColorStop(0.28, color);
+        grad.addColorStop(1, hexToRgba(color, 0.25));
+
+        ctx.fillStyle = grad;
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(p.sx, p.sy, rPx, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        if (showIdsToggle.checked) {
+          ctx.fillStyle = '#ffffff';
+          ctx.font = 'bold 11px ui-monospace, monospace';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(`#${id}`, p.sx, p.sy);
+        }
+      }
+
+      function hexToRgba(hex, alpha) {
+        const h = hex.replace('#', '');
+        const r = parseInt(h.slice(0, 2), 16);
+        const g = parseInt(h.slice(2, 4), 16);
+        const b = parseInt(h.slice(4, 6), 16);
+        return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+      }
+
+      function render() {
+        const rect = canvas.getBoundingClientRect();
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const targetW = Math.round(rect.width * dpr);
+        const targetH = Math.round(rect.height * dpr);
+        if (canvas.width !== targetW || canvas.height !== targetH) {
+          canvas.width = targetW;
+          canvas.height = targetH;
+        }
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        const w = rect.width;
+        const h = rect.height;
+
+        ctx.clearRect(0, 0, w, h);
+        drawArenaCage(w, h);
+
+        const dynamic = getDynamicEntries();
+
+        // Trails
+        if (showTrailsToggle.checked) {
+          for (const [id] of dynamic) {
+            const pts = trails.get(id);
+            if (!pts || pts.length < 2) continue;
+            ctx.strokeStyle = hexToRgba(bodyColor(id), 0.35);
+            ctx.lineWidth = 1.8;
+            ctx.beginPath();
+            pts.forEach((pt, idx) => {
+              const p = project3D(pt.x, pt.y, pt.z, w, h);
+              if (idx === 0) ctx.moveTo(p.sx, p.sy);
+              else ctx.lineTo(p.sx, p.sy);
+            });
+            ctx.stroke();
+          }
+        }
+
+        // Painter's algorithm: sort dynamic 3D bodies far-to-near
+        const sorted = dynamic.map(([id, body]) => ({
+          id,
+          body,
+          proj: project3D(body.position.x, body.position.y, body.position.z, w, h)
+        })).sort((a, b) => b.proj.depth - a.proj.depth);
+
+        for (const { id, body } of sorted) {
+          const color = bodyColor(id);
+          if (body.collider && body.collider.type === 'SphereCollider') {
+            drawSphere3D(body, color, id, w, h);
+          } else {
+            drawBox3D(body, color, id, w, h);
+          }
+
+          if (showVelToggle.checked && body.velocity) {
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
+            ctx.lineWidth = 1.4;
+            const scaleV = 0.25;
+            drawLine3D(
+              body.position,
+              {
+                x: body.position.x + body.velocity.x * scaleV,
+                y: body.position.y + body.velocity.y * scaleV,
+                z: body.position.z + body.velocity.z * scaleV
+              },
+              w, h
+            );
+          }
+        }
+      }
+
+      // Pointer camera controls
+      canvas.addEventListener('mousedown', (e) => {
+        dragging = true;
+        lastMouseX = e.clientX;
+        lastMouseY = e.clientY;
+        autoOrbitToggle.checked = false;
+      });
+      window.addEventListener('mouseup', () => { dragging = false; });
+      window.addEventListener('mousemove', (e) => {
+        if (!dragging) return;
+        const dx = e.clientX - lastMouseX;
+        const dy = e.clientY - lastMouseY;
+        lastMouseX = e.clientX;
+        lastMouseY = e.clientY;
+        camYaw += dx * 0.008;
+        camPitch = Math.max(-1.2, Math.min(1.2, camPitch + dy * 0.008));
+      });
+      canvas.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        camDist = Math.max(12, Math.min(45, camDist + e.deltaY * 0.015));
+      }, { passive: false });
+
+      // UI Events
+      connectBtn.addEventListener('click', connect);
+      playPauseBtn.addEventListener('click', () => {
+        isPlaying = !isPlaying;
+        playPauseBtn.textContent = isPlaying ? 'Pause' : 'Play';
+      });
+      stepBtn.addEventListener('click', () => {
+        isPlaying = false;
+        playPauseBtn.textContent = 'Play';
+        stepOnce();
+      });
+      resetBtn.addEventListener('click', createFreshScene);
+      addBoxBtn.addEventListener('click', () => spawnDynamicBody('box'));
+      addSphereBtn.addEventListener('click', () => spawnDynamicBody('sphere'));
+      bouncinessSlider.addEventListener('input', () => {
+        bouncinessVal.textContent = parseFloat(bouncinessSlider.value).toFixed(2);
+      });
+      gravityToggle.addEventListener('change', createFreshScene);
+
+      window.addEventListener('keydown', (e) => {
+        if (e.code === 'Space' && !['INPUT', 'TEXTAREA'].includes(e.target.tagName)) {
+          e.preventDefault();
+          playPauseBtn.click();
+        }
+      });
+
+      function loop(now) {
+        const dt = Math.min(0.1, (now - lastRafTime) / 1000);
+        lastRafTime = now;
+
+        if (autoOrbitToggle.checked && !dragging) {
+          camYaw += dt * 0.22;
+        }
+
+        if (isPlaying && connected && sceneReady) {
+          accumulator += dt;
+          if (accumulator >= FIXED_DT) {
+            accumulator %= FIXED_DT;
+            stepOnce();
+          }
+        }
+
+        fpsFrames += 1;
+        if (now - fpsWindowStart >= 500) {
+          currentFps = Math.round((fpsFrames * 1000) / (now - fpsWindowStart));
+          statFps.textContent = String(currentFps);
+          fpsFrames = 0;
+          fpsWindowStart = now;
+        }
+
+        render();
+        requestAnimationFrame(loop);
+      }
+
+      wsUrlInput.value = defaultWsUrl();
+      connect();
+      requestAnimationFrame(loop);
+    })();
+  </script>
+</body>
+</html>

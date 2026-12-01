@@ -7,7 +7,7 @@ module Isotope
   class SceneNotFoundError < KeyError; end
   class RigidBodyNotFoundError < KeyError; end
 
-  # Thread-safe registry managing multiple independent Rubidium::Scene2D instances by ID.
+  # Thread-safe registry managing multiple independent Rubidium::Scene2D and Scene3D instances by ID.
   class SceneManager
     DEFAULT_TIME_STEP = 1.0 / 60.0
 
@@ -33,10 +33,10 @@ module Isotope
       end
     end
 
-    # Creates a new Rubidium::Scene2D (optionally with an explicit ID, initial state, and cell_size).
+    # Creates a new Rubidium::Scene2D or Rubidium::Scene3D (optionally with an explicit ID, initial state, dimension, and cell_size).
     # Returns [scene_id, scene].
-    def create_scene(id: nil, scene_data: nil, cell_size: :unset)
-      scene = Serializer.build_scene(scene_data)
+    def create_scene(id: nil, scene_data: nil, cell_size: :unset, dimension: nil)
+      scene = Serializer.build_scene(scene_data, dimension: dimension)
       scene.cell_size = Serializer.parse_cell_size(cell_size) unless cell_size == :unset
       @mutex.synchronize do
         scene_id = id.nil? ? allocate_id : normalize_id(id)
@@ -105,9 +105,10 @@ module Isotope
     # Returns [body_id, body].
     def create_rigidbody(scene_id, body_data = {})
       norm_scene_id = normalize_id(scene_id)
-      body = Serializer.build_rigidbody(body_data)
       @mutex.synchronize do
         scene = fetch_scene(norm_scene_id)
+        dim = Serializer.scene_3d?(scene) ? 3 : 2
+        body = Serializer.build_rigidbody(body_data, dimension: dim)
         body_id = scene.create_rigidbody(body)
         [body_id, body]
       end
@@ -137,14 +138,15 @@ module Isotope
       end
     end
 
-    # Applies a linear force vector to a rigid body in +scene_id+.
+    # Applies a linear force vector (2D or 3D matching the body) to a rigid body in +scene_id+.
     def add_linear_force(scene_id, body_id, force_data)
       norm_scene_id = normalize_id(scene_id)
       norm_body_id = normalize_id(body_id)
-      force = Serializer.build_vector2(force_data)
       @mutex.synchronize do
         scene = fetch_scene(norm_scene_id)
         body = fetch_rigidbody(scene, norm_scene_id, norm_body_id)
+        dim = body.is_a?(Rubidium::RigidBody3d) ? 3 : 2
+        force = Serializer.build_vector(force_data, dimension: dim)
         body.add_linear_force(force)
         body
       end
@@ -181,24 +183,26 @@ module Isotope
       end
     end
 
-    # Loads a scene from +file_path+ into +scene_id+ (or allocates a new ID if nil).
+    # Loads a 2D or 3D scene from +file_path+ into +scene_id+ (or allocates a new ID if nil).
     # Returns [scene_id, scene].
     def load_scene(scene_id, file_path)
       validate_file_path!(file_path)
       @mutex.synchronize do
         if scene_id.nil?
-          scene = Rubidium::Scene2D.load(file_path)
+          scene = Rubidium::SceneLoader.load(file_path)
           new_id = allocate_id
           @scenes[new_id] = scene
           [new_id, scene]
         else
           norm_id = normalize_id(scene_id)
-          scene = @scenes[norm_id]
-          if scene
-            scene.load(file_path)
+          existing = @scenes[norm_id]
+          loaded = Rubidium::SceneLoader.load(file_path)
+          if existing && existing.instance_of?(loaded.class)
+            existing.load(file_path)
+            scene = existing
           else
-            scene = Rubidium::Scene2D.load(file_path)
-            @scenes[norm_id] = scene
+            @scenes[norm_id] = loaded
+            scene = loaded
           end
           [norm_id, scene]
         end

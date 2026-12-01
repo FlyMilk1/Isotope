@@ -52,6 +52,8 @@ module Isotope
             scene_data = payload['scene'] || (payload['rigid_bodies'] ? { 'rigid_bodies' => payload['rigid_bodies'] } : nil)
             kwargs = { id: payload['scene_id'] || payload['id'], scene_data: scene_data }
             kwargs[:cell_size] = payload['cell_size'] if payload.key?('cell_size')
+            dimension = extract_scene_dimension(payload)
+            kwargs[:dimension] = dimension unless dimension.nil?
             scene_id, scene = @scene_manager.create_scene(**kwargs)
             return json_response(
               201,
@@ -173,6 +175,15 @@ module Isotope
         else
           not_found
         end
+      end
+
+      def extract_scene_dimension(payload)
+        return payload['dimension'] if payload.key?('dimension') && !payload['dimension'].nil?
+        return payload['dimensions'] if payload.key?('dimensions') && !payload['dimensions'].nil?
+        return payload['scene_type'] if payload.key?('scene_type') && !payload['scene_type'].nil?
+        return payload['type'] if payload.key?('type') && !payload['type'].nil?
+
+        nil
       end
 
       def parse_json_body(env)

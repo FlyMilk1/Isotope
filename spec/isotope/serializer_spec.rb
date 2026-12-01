@@ -168,4 +168,136 @@ RSpec.describe Isotope::Serializer do
       expect { described_class.build_vector2('bad') }.to raise_error(ArgumentError)
     end
   end
+
+  describe '3D support (.build_scene, .serialize_scene, .build_rigidbody, .build_vector3)' do
+    it 'builds an empty Scene3D from dimension hints or type and returns existing Scene3D as-is' do
+      expect(described_class.build_scene(nil, dimension: 3)).to be_a(Rubidium::Scene3D)
+      expect(described_class.build_scene({}, dimension: '3d')).to be_a(Rubidium::Scene3D)
+      expect(described_class.build_scene({ 'type' => 'Scene3D' })).to be_a(Rubidium::Scene3D)
+      expect(described_class.build_scene({ 'dimension' => '3d' })).to be_a(Rubidium::Scene3D)
+
+      existing = Rubidium::Scene3D.new
+      expect(described_class.build_scene(existing)).to equal(existing)
+      expect { described_class.build_scene(existing, dimension: 2) }.to raise_error(ArgumentError)
+    end
+
+    it 'builds and serializes a Scene3D with BoxCollider, SphereCollider, 3D vectors, and infinity mass' do
+      scene_payload = {
+        'type' => 'Scene3D',
+        'rigid_bodies' => {
+          '1' => {
+            'mass' => Float::INFINITY,
+            'position' => { 'x' => 0, 'y' => -5, 'z' => 0 },
+            'rotation' => 0.0,
+            'static' => true,
+            'collider' => { 'type' => 'BoxCollider', 'width' => 20, 'height' => 2, 'depth' => 24 }
+          },
+          '2' => {
+            mass: 2.5,
+            position: [1.5, 4.0, -2.0],
+            velocity: { x: 3.0, y: -1.0, z: 0.5 },
+            acceleration: { x: 0.0, y: -9.8, z: 0.0 },
+            rotation: [0.1, 0.2, 0.3],
+            drag: 0.1,
+            bounciness: 0.8,
+            angular_velocity: { x: 0.5, y: 0.25, z: -0.1 },
+            angular_acceleration: [0.01, 0.02, 0.03],
+            collider: { type: 'SphereCollider', radius: 0.75 }
+          }
+        }
+      }
+
+      scene = described_class.build_scene(scene_payload)
+      expect(scene).to be_a(Rubidium::Scene3D)
+      expect(scene.rigid_bodies.size).to eq(2)
+
+      floor = scene.get_rigidbody(1)
+      expect(floor).to be_a(Rubidium::RigidBody3d)
+      expect(floor.mass).to eq(Float::INFINITY)
+      expect(floor.static).to be(true)
+      expect(floor.position).to eq(Rubidium::Vector3.new(0, -5, 0))
+      expect(floor.rotation).to eq(Rubidium::Vector3.new(0.0, 0.0, 0.0))
+      expect(floor.collider).to be_a(Rubidium::Collision::BoxCollider)
+      expect(floor.collider.width).to eq(20)
+      expect(floor.collider.height).to eq(2)
+      expect(floor.collider.depth).to eq(24)
+
+      sphere = scene.get_rigidbody(2)
+      expect(sphere).to be_a(Rubidium::RigidBody3d)
+      expect(sphere.mass).to eq(2.5)
+      expect(sphere.bounciness).to eq(0.8)
+      expect(sphere.position).to eq(Rubidium::Vector3.new(1.5, 4.0, -2.0))
+      expect(sphere.velocity).to eq(Rubidium::Vector3.new(3.0, -1.0, 0.5))
+      expect(sphere.acceleration).to eq(Rubidium::Vector3.new(0.0, -9.8, 0.0))
+      expect(sphere.rotation).to eq(Rubidium::Vector3.new(0.1, 0.2, 0.3))
+      expect(sphere.angular_velocity).to eq(Rubidium::Vector3.new(0.5, 0.25, -0.1))
+      expect(sphere.angular_acceleration).to eq(Rubidium::Vector3.new(0.01, 0.02, 0.03))
+      expect(sphere.collider).to be_a(Rubidium::Collision::SphereCollider)
+      expect(sphere.collider.radius).to eq(0.75)
+
+      serialized = described_class.serialize_scene(scene)
+      expect(serialized['type']).to eq('Scene3D')
+      expect(serialized['rigid_bodies']['1']['type']).to eq('RigidBody3d')
+      expect(serialized['rigid_bodies']['1']['mass']).to eq('Infinity')
+      expect(serialized['rigid_bodies']['1']['collider']).to eq('type' => 'BoxCollider', 'width' => 20, 'height' => 2, 'depth' => 24)
+      expect(serialized['rigid_bodies']['2']['collider']).to eq('type' => 'SphereCollider', 'radius' => 0.75)
+      expect(serialized['rigid_bodies']['2']['position']).to eq('x' => 1.5, 'y' => 4.0, 'z' => -2.0)
+    end
+
+    it 'infers 3D scenes and computes effective_cell_size using BoxCollider depth' do
+      scene = described_class.build_scene({
+        'rigid_bodies' => [
+          {
+            'position' => { 'x' => 0, 'y' => 0, 'z' => 0 },
+            'collider' => { 'type' => 'BoxCollider', 'width' => 2, 'height' => 2, 'depth' => 6 }
+          }
+        ]
+      })
+
+      expect(scene).to be_a(Rubidium::Scene3D)
+      serialized = described_class.serialize_scene(scene)
+      expect(serialized['effective_cell_size']).to eq(6.0)
+    end
+
+    it 'builds and serializes a 3D rigid body and rejects incompatible colliders or conflicting dimensions' do
+      body = described_class.build_rigidbody(
+        position: [1, 2, 3],
+        bounciness: 0.6,
+        collider: { type: 'SphereCollider', radius: 1.25 },
+        dimension: 3
+      )
+      expect(body).to be_a(Rubidium::RigidBody3d)
+      expect(body.position).to eq(Rubidium::Vector3.new(1, 2, 3))
+      expect(body.collider).to be_a(Rubidium::Collision::SphereCollider)
+
+      serialized = described_class.serialize_rigidbody(body, id: 4)
+      expect(serialized['id']).to eq(4)
+      expect(serialized['type']).to eq('RigidBody3d')
+      expect(serialized['position']).to eq('x' => 1, 'y' => 2, 'z' => 3)
+      expect(serialized['collider']).to eq('type' => 'SphereCollider', 'radius' => 1.25)
+
+      expect {
+        described_class.build_rigidbody({ position: [0, 0, 0], collider: { type: 'CircleCollider', radius: 1.0 } }, dimension: 3)
+      }.to raise_error(ArgumentError, /not compatible with 3D/)
+
+      expect {
+        described_class.build_rigidbody({ position: [0, 0], collider: { type: 'SphereCollider', radius: 1.0 } }, dimension: 2)
+      }.to raise_error(ArgumentError, /not compatible with 2D/)
+
+      expect {
+        described_class.build_scene({ 'type' => 'Scene2D' }, dimension: 3)
+      }.to raise_error(ArgumentError, /Conflicting scene dimensions/)
+    end
+
+    it 'builds Vector3 from Vector3, Array, and Hash and rejects invalid inputs' do
+      expect(described_class.build_vector3(Rubidium::Vector3.new(1, 2, 3))).to eq(Rubidium::Vector3.new(1, 2, 3))
+      expect(described_class.build_vector3([3, 4, 5])).to eq(Rubidium::Vector3.new(3.0, 4.0, 5.0))
+      expect(described_class.build_vector3(x: 5, y: 6, z: 7)).to eq(Rubidium::Vector3.new(5.0, 6.0, 7.0))
+      expect(described_class.build_vector([1, 2, 3], dimension: 3)).to eq(Rubidium::Vector3.new(1.0, 2.0, 3.0))
+
+      expect { described_class.build_vector3([1, 2]) }.to raise_error(ArgumentError)
+      expect { described_class.build_vector3({ 'x' => 1, 'y' => 2 }) }.to raise_error(ArgumentError)
+      expect { described_class.build_vector3('bad') }.to raise_error(ArgumentError)
+    end
+  end
 end

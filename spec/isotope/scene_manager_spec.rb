@@ -143,4 +143,73 @@ RSpec.describe Isotope::SceneManager do
       expect { manager.set_cell_size(scene_id, -1) }.to raise_error(ArgumentError)
     end
   end
+
+  describe '3D scene management' do
+    it 'manages Scene3D bodies, 3D linear forces, mixed 2D/3D update_all, and dimension validation' do
+      scene3d_id, scene3d = manager.create_scene(id: 'world_3d', dimension: '3d')
+      scene2d_id, = manager.create_scene(id: 'world_2d')
+      expect(scene3d).to be_a(Rubidium::Scene3D)
+
+      body3d_id, body3d = manager.create_rigidbody(scene3d_id, {
+        'mass' => 2.0,
+        'position' => { 'x' => 0.0, 'y' => 0.0, 'z' => 0.0 },
+        'collider' => { 'type' => 'SphereCollider', 'radius' => 0.5 }
+      })
+      expect(body3d).to be_a(Rubidium::RigidBody3d)
+
+      body2d_id, = manager.create_rigidbody(scene2d_id, { 'velocity' => { 'x' => 2.0, 'y' => 0.0 } })
+
+      manager.add_linear_force(scene3d_id, body3d_id, { 'x' => 4.0, 'y' => -19.6, 'z' => 6.0 })
+      manager.update_all(0.5)
+
+      _, stepped3d = manager.get_rigidbody(scene3d_id, body3d_id)
+      expect(stepped3d.velocity.x).to be_within(1e-9).of(1.0)
+      expect(stepped3d.velocity.y).to be_within(1e-9).of(-4.9)
+      expect(stepped3d.velocity.z).to be_within(1e-9).of(1.5)
+      expect(stepped3d.position.x).to be_within(1e-9).of(0.5)
+      expect(stepped3d.position.y).to be_within(1e-9).of(-2.45)
+      expect(stepped3d.position.z).to be_within(1e-9).of(0.75)
+
+      expect(manager.get_rigidbody(scene2d_id, body2d_id).last.position.x).to be_within(1e-9).of(1.0)
+
+      # Reject mismatched 2D force or collider on a 3D scene
+      expect { manager.add_linear_force(scene3d_id, body3d_id, { 'x' => 1.0, 'y' => 2.0 }) }.to raise_error(ArgumentError)
+      expect {
+        manager.create_rigidbody(scene3d_id, { 'collider' => { 'type' => 'CircleCollider', 'radius' => 1.0 } })
+      }.to raise_error(ArgumentError)
+    end
+
+    it 'saves and loads Scene3D scenes via Rubidium::SceneLoader' do
+      scene_id, = manager.create_scene(id: 'persisted_3d', dimension: 3)
+      body_id, = manager.create_rigidbody(scene_id, {
+        'mass' => 3.0,
+        'position' => { 'x' => 7.0, 'y' => 8.0, 'z' => -9.0 },
+        'collider' => { 'type' => 'BoxCollider', 'width' => 2.0, 'height' => 3.0, 'depth' => 4.0 }
+      })
+
+      Tempfile.create(['isotope_scene_3d', '.json']) do |file|
+        manager.save_scene(scene_id, file.path)
+
+        loaded_id, loaded_scene = manager.load_scene('restored_3d', file.path)
+        expect(loaded_id).to eq('restored_3d')
+        expect(loaded_scene).to be_a(Rubidium::Scene3D)
+        restored = loaded_scene.get_rigidbody(body_id)
+        expect(restored.position).to eq(Rubidium::Vector3.new(7.0, 8.0, -9.0))
+        expect(restored.collider).to be_a(Rubidium::Collision::BoxCollider)
+        expect(restored.collider.depth).to eq(4.0)
+
+        # Auto-allocated ID also loads as Scene3D
+        auto_id, auto_scene = manager.load_scene(nil, file.path)
+        expect(auto_id).to be_a(Integer)
+        expect(auto_scene).to be_a(Rubidium::Scene3D)
+
+        # Loading a 3D scene into an existing 2D scene ID replaces it cleanly with Scene3D
+        manager.create_scene(id: 'converted')
+        expect(manager.get_scene('converted')).to be_a(Rubidium::Scene2D)
+        _, replaced = manager.load_scene('converted', file.path)
+        expect(replaced).to be_a(Rubidium::Scene3D)
+        expect(manager.get_scene('converted')).to be_a(Rubidium::Scene3D)
+      end
+    end
+  end
 end
