@@ -371,8 +371,15 @@
           <input id="spheresCount" type="number" min="0" max="15" value="4" />
         </label>
         <label class="inline">Bounciness
-          <input id="bouncinessSlider" type="range" min="0" max="1" step="0.05" value="0.95" />
-          <strong id="bouncinessVal">0.95</strong>
+          <input id="bouncinessSlider" type="range" min="0" max="1" step="0.05" value="0.85" />
+          <strong id="bouncinessVal">0.85</strong>
+        </label>
+        <label class="inline">Friction
+          <input id="frictionSlider" type="range" min="0" max="1" step="0.05" value="0.35" />
+          <strong id="frictionVal">0.35</strong>
+        </label>
+        <label class="inline">
+          <input id="fixedRotationToggle" type="checkbox" /> Fixed Rot
         </label>
         <label class="inline">
           <input id="gravityToggle" type="checkbox" checked /> Gravity (-9.8 y)
@@ -441,12 +448,14 @@
               <th>Position (x, y, z)</th>
               <th>Velocity (vx, vy, vz)</th>
               <th>Speed</th>
+              <th>&omega; (wx, wy, wz)</th>
               <th>Mass</th>
-              <th>Bounciness</th>
+              <th>Bounce</th>
+              <th>Friction</th>
             </tr>
           </thead>
           <tbody id="bodiesTableBody">
-            <tr><td colspan="8" style="color: var(--muted); text-align: center;">Waiting for Isotope Scene3D snapshot...</td></tr>
+            <tr><td colspan="10" style="color: var(--muted); text-align: center;">Waiting for Isotope Scene3D snapshot...</td></tr>
           </tbody>
         </table>
       </div>
@@ -491,6 +500,9 @@
       const spheresCountInput = document.getElementById('spheresCount');
       const bouncinessSlider = document.getElementById('bouncinessSlider');
       const bouncinessVal = document.getElementById('bouncinessVal');
+      const frictionSlider = document.getElementById('frictionSlider');
+      const frictionVal = document.getElementById('frictionVal');
+      const fixedRotationToggle = document.getElementById('fixedRotationToggle');
       const gravityToggle = document.getElementById('gravityToggle');
       const autoOrbitToggle = document.getElementById('autoOrbitToggle');
       const showFloorGridToggle = document.getElementById('showFloorGrid');
@@ -569,7 +581,16 @@
         const wSpan = HALF_X * 2 + WALL_T * 2;
         const hSpan = HALF_Y * 2 + WALL_T * 2;
         const dSpan = HALF_Z * 2 + WALL_T * 2;
-        const base = { mass: 'Infinity', static: true, bounciness: 0.0, drag: 0.0, rotation: { x: 0, y: 0, z: 0 } };
+        const mu = parseFloat(frictionSlider.value);
+        const base = {
+          mass: 'Infinity',
+          static: true,
+          bounciness: 0.0,
+          static_friction: mu,
+          dynamic_friction: round2(mu * 0.8),
+          drag: 0.0,
+          rotation: { x: 0, y: 0, z: 0 }
+        };
         return [
           // Floor & Ceiling (Y)
           { ...base, position: { x: 0, y: -(HALF_Y + WALL_T / 2), z: 0 }, collider: { type: 'BoxCollider', width: wSpan, height: WALL_T, depth: dSpan } },
@@ -610,14 +631,25 @@
         const theta = randRange(0, Math.PI * 2);
         const phi = randRange(-0.7, 0.7);
         const speed = randRange(4.0, 8.5);
+        const mu = parseFloat(frictionSlider.value);
+        const fixedRot = fixedRotationToggle.checked;
 
         return {
           mass,
           static: false,
           bounciness: parseFloat(bouncinessSlider.value),
+          static_friction: mu,
+          dynamic_friction: round2(mu * 0.8),
+          fixed_rotation: fixedRot,
           drag: 0.0,
+          angular_drag: 0.02,
           position,
-          rotation: { x: 0, y: 0, z: 0 },
+          rotation: fixedRot
+            ? { x: 0, y: 0, z: 0 }
+            : { x: round2(randRange(-1.5, 1.5)), y: round2(randRange(-1.5, 1.5)), z: round2(randRange(-1.5, 1.5)) },
+          angular_velocity: fixedRot
+            ? { x: 0, y: 0, z: 0 }
+            : { x: round2(randRange(-2.5, 2.5)), y: round2(randRange(-2.5, 2.5)), z: round2(randRange(-2.5, 2.5)) },
           velocity: {
             x: round2(Math.cos(theta) * Math.cos(phi) * speed),
             y: round2(Math.sin(phi) * speed),
@@ -824,6 +856,10 @@
             ? `r=${Number(col.radius).toFixed(2)}`
             : `${Number(col.width).toFixed(1)}×${Number(col.height).toFixed(1)}×${Number(col.depth).toFixed(1)}`;
           const color = bodyColor(id);
+          const wx = b.angular_velocity ? Number(b.angular_velocity.x || 0) : 0;
+          const wy = b.angular_velocity ? Number(b.angular_velocity.y || 0) : 0;
+          const wz = b.angular_velocity ? Number(b.angular_velocity.z || 0) : 0;
+          const mu = Number(b.dynamic_friction ?? b.static_friction ?? 0);
 
           rows.push(`
             <tr>
@@ -833,8 +869,10 @@
               <td>(${b.position.x.toFixed(2)}, ${b.position.y.toFixed(2)}, ${b.position.z.toFixed(2)})</td>
               <td>(${vx.toFixed(2)}, ${vy.toFixed(2)}, ${vz.toFixed(2)})</td>
               <td>${speed.toFixed(2)}</td>
+              <td>(${wx.toFixed(2)}, ${wy.toFixed(2)}, ${wz.toFixed(2)})</td>
               <td>${mass.toFixed(2)}</td>
               <td>${Number(b.bounciness || 0).toFixed(2)}</td>
+              <td>${mu.toFixed(2)}</td>
             </tr>
           `);
         }
@@ -842,12 +880,24 @@
         statKe.textContent = ke.toFixed(2);
         bodiesTableBody.innerHTML = rows.length
           ? rows.join('')
-          : '<tr><td colspan="8" style="color: var(--muted); text-align: center;">No dynamic 3D bodies in scene.</td></tr>';
+          : '<tr><td colspan="10" style="color: var(--muted); text-align: center;">No dynamic 3D bodies in scene.</td></tr>';
       }
 
       // =========================================================================
       // PURE CANVAS 3D PERSPECTIVE RENDERER (ORBIT CAMERA + PAINTER DEPTH SORT)
       // =========================================================================
+      function rotateByQuaternion(v, q) {
+        if (!q || typeof q.w !== 'number') return v;
+        const tx = 2 * (q.y * v.z - q.z * v.y);
+        const ty = 2 * (q.z * v.x - q.x * v.z);
+        const tz = 2 * (q.x * v.y - q.y * v.x);
+        return {
+          x: v.x + q.w * tx + (q.y * tz - q.z * ty),
+          y: v.y + q.w * ty + (q.z * tx - q.x * tz),
+          z: v.z + q.w * tz + (q.x * ty - q.y * tx)
+        };
+      }
+
       function project3D(x, y, z, w, h) {
         const cosY = Math.cos(camYaw);
         const sinY = Math.sin(camYaw);
@@ -933,17 +983,22 @@
         const hh = (body.collider.height || 1) / 2;
         const hd = (body.collider.depth || 1) / 2;
         const { x, y, z } = body.position;
+        const q = body.orientation;
 
-        const verts = [
-          { x: x - hw, y: y - hh, z: z - hd },
-          { x: x + hw, y: y - hh, z: z - hd },
-          { x: x + hw, y: y + hh, z: z - hd },
-          { x: x - hw, y: y + hh, z: z - hd },
-          { x: x - hw, y: y - hh, z: z + hd },
-          { x: x + hw, y: y - hh, z: z + hd },
-          { x: x + hw, y: y + hh, z: z + hd },
-          { x: x - hw, y: y + hh, z: z + hd }
-        ].map((v) => project3D(v.x, v.y, v.z, w, h));
+        const localVerts = [
+          { x: -hw, y: -hh, z: -hd },
+          { x: hw, y: -hh, z: -hd },
+          { x: hw, y: hh, z: -hd },
+          { x: -hw, y: hh, z: -hd },
+          { x: -hw, y: -hh, z: hd },
+          { x: hw, y: -hh, z: hd },
+          { x: hw, y: hh, z: hd },
+          { x: -hw, y: hh, z: hd }
+        ];
+        const verts = localVerts.map((lv) => {
+          const rv = rotateByQuaternion(lv, q);
+          return project3D(x + rv.x, y + rv.y, z + rv.z, w, h);
+        });
 
         const faces = [
           { idx: [0, 1, 2, 3], shade: 0.20 },
@@ -987,8 +1042,9 @@
 
       function drawSphere3D(body, color, id, w, h) {
         const { x, y, z } = body.position;
+        const r = body.collider.radius || 0.5;
         const p = project3D(x, y, z, w, h);
-        const rPx = Math.max(4, (body.collider.radius || 0.5) * p.scale);
+        const rPx = Math.max(4, r * p.scale);
 
         // Floor shadow projection for strong 3D depth cue
         const sh = project3D(x, -HALF_Y, z, w, h);
@@ -1012,6 +1068,18 @@
         ctx.arc(p.sx, p.sy, rPx, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
+
+        // Orientation spoke driven by body.orientation quaternion so 3D spin is visible
+        if (body.orientation) {
+          const axisTip = rotateByQuaternion({ x: r, y: 0, z: 0 }, body.orientation);
+          const tipProj = project3D(x + axisTip.x, y + axisTip.y, z + axisTip.z, w, h);
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(p.sx, p.sy);
+          ctx.lineTo(tipProj.sx, tipProj.sy);
+          ctx.stroke();
+        }
 
         if (showIdsToggle.checked) {
           ctx.fillStyle = '#ffffff';
@@ -1135,6 +1203,9 @@
       addSphereBtn.addEventListener('click', () => spawnDynamicBody('sphere'));
       bouncinessSlider.addEventListener('input', () => {
         bouncinessVal.textContent = parseFloat(bouncinessSlider.value).toFixed(2);
+      });
+      frictionSlider.addEventListener('input', () => {
+        frictionVal.textContent = parseFloat(frictionSlider.value).toFixed(2);
       });
       gravityToggle.addEventListener('change', createFreshScene);
 

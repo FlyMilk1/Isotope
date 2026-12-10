@@ -33,11 +33,15 @@ module Isotope
       end
     end
 
-    # Creates a new Rubidium::Scene2D or Rubidium::Scene3D (optionally with an explicit ID, initial state, dimension, and cell_size).
+    # Creates a new Rubidium::Scene2D or Rubidium::Scene3D (optionally with an explicit ID, initial state, dimension, cell_size, and collision_iterations).
     # Returns [scene_id, scene].
-    def create_scene(id: nil, scene_data: nil, cell_size: :unset, dimension: nil)
+    def create_scene(id: nil, scene_data: nil, cell_size: :unset, collision_iterations: :unset, dimension: nil)
       scene = Serializer.build_scene(scene_data, dimension: dimension)
       scene.cell_size = Serializer.parse_cell_size(cell_size) unless cell_size == :unset
+      unless collision_iterations == :unset
+        parsed_iterations = Serializer.parse_collision_iterations(collision_iterations)
+        scene.collision_iterations = parsed_iterations unless parsed_iterations.nil?
+      end
       @mutex.synchronize do
         scene_id = id.nil? ? allocate_id : normalize_id(id)
         @scenes[scene_id] = scene
@@ -52,6 +56,18 @@ module Isotope
       @mutex.synchronize do
         scene = fetch_scene(norm_id)
         scene.cell_size = parsed
+        scene
+      end
+    end
+
+    # Sets the Sequential Impulse collision solver iteration count for +scene_id+ (nil resets to Rubidium default).
+    def set_collision_iterations(scene_id, iterations)
+      norm_id = normalize_id(scene_id)
+      parsed = Serializer.parse_collision_iterations(iterations)
+      effective = parsed.nil? ? Rubidium::Collision::Resolver::DEFAULT_ITERATIONS : parsed
+      @mutex.synchronize do
+        scene = fetch_scene(norm_id)
+        scene.collision_iterations = effective
         scene
       end
     end
@@ -148,6 +164,56 @@ module Isotope
         dim = body.is_a?(Rubidium::RigidBody3d) ? 3 : 2
         force = Serializer.build_vector(force_data, dimension: dim)
         body.add_linear_force(force)
+        body
+      end
+    end
+
+    # Applies a torque (scalar in 2D, Vector3 in 3D) to a rigid body in +scene_id+.
+    def add_torque(scene_id, body_id, torque_data)
+      norm_scene_id = normalize_id(scene_id)
+      norm_body_id = normalize_id(body_id)
+      @mutex.synchronize do
+        scene = fetch_scene(norm_scene_id)
+        body = fetch_rigidbody(scene, norm_scene_id, norm_body_id)
+        torque = if body.is_a?(Rubidium::RigidBody3d)
+                   Serializer.build_vector3(torque_data)
+                 else
+                   Serializer.build_scalar(torque_data, name: 'torque')
+                 end
+        body.add_torque(torque)
+        body
+      end
+    end
+
+    # Applies an instantaneous linear impulse (2D or 3D) to a rigid body in +scene_id+,
+    # optionally at a world-space +contact_point+ to also induce angular velocity.
+    def apply_impulse(scene_id, body_id, impulse_data, contact_point: nil)
+      norm_scene_id = normalize_id(scene_id)
+      norm_body_id = normalize_id(body_id)
+      @mutex.synchronize do
+        scene = fetch_scene(norm_scene_id)
+        body = fetch_rigidbody(scene, norm_scene_id, norm_body_id)
+        dim = body.is_a?(Rubidium::RigidBody3d) ? 3 : 2
+        impulse = Serializer.build_vector(impulse_data, dimension: dim)
+        point = contact_point.nil? ? nil : Serializer.build_vector(contact_point, dimension: dim)
+        body.apply_impulse(impulse, point)
+        body
+      end
+    end
+
+    # Applies an instantaneous angular impulse (scalar in 2D, Vector3 in 3D) to a rigid body in +scene_id+.
+    def apply_angular_impulse(scene_id, body_id, impulse_data)
+      norm_scene_id = normalize_id(scene_id)
+      norm_body_id = normalize_id(body_id)
+      @mutex.synchronize do
+        scene = fetch_scene(norm_scene_id)
+        body = fetch_rigidbody(scene, norm_scene_id, norm_body_id)
+        impulse = if body.is_a?(Rubidium::RigidBody3d)
+                    Serializer.build_vector3(impulse_data)
+                  else
+                    Serializer.build_scalar(impulse_data, name: 'angular_impulse')
+                  end
+        body.apply_angular_impulse(impulse)
         body
       end
     end

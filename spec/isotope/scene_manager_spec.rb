@@ -212,4 +212,61 @@ RSpec.describe Isotope::SceneManager do
       end
     end
   end
+
+  describe 'torque, impulse, angular_impulse, and collision_iterations' do
+    it 'applies 2D torque, impulse (with and without contact_point), and angular_impulse' do
+      scene_id, scene = manager.create_scene(id: 'rot2d', collision_iterations: 12)
+      expect(scene.collision_iterations).to eq(12)
+
+      manager.set_collision_iterations(scene_id, 24)
+      expect(manager.get_scene(scene_id).collision_iterations).to eq(24)
+
+      manager.set_collision_iterations(scene_id, nil)
+      expect(manager.get_scene(scene_id).collision_iterations).to eq(Rubidium::Collision::Resolver::DEFAULT_ITERATIONS)
+
+      body_id, body = manager.create_rigidbody(scene_id, {
+        'mass' => 2.0,
+        'position' => { 'x' => 0.0, 'y' => 0.0 },
+        'collider' => { 'type' => 'CircleCollider', 'radius' => 1.0 } # I = 0.5 * 2 * 1 = 1.0
+      })
+
+      manager.add_torque(scene_id, body_id, 4.0)
+      expect(body.angular_acceleration).to be_within(1e-9).of(4.0)
+
+      # Off-center impulse at (1, 0) in +y direction -> linear vy += 2/2 = 1.0, angular += (1*2 - 0)/1 = 2.0
+      manager.apply_impulse(scene_id, body_id, { 'x' => 0.0, 'y' => 2.0 }, contact_point: { 'x' => 1.0, 'y' => 0.0 })
+      expect(body.velocity.y).to be_within(1e-9).of(1.0)
+      expect(body.angular_velocity).to be_within(1e-9).of(2.0)
+
+      manager.apply_angular_impulse(scene_id, body_id, -1.5)
+      expect(body.angular_velocity).to be_within(1e-9).of(0.5)
+
+      expect { manager.add_torque(scene_id, body_id, { 'x' => 1, 'y' => 0, 'z' => 0 }) }.to raise_error(ArgumentError)
+      expect { manager.set_collision_iterations(scene_id, 0) }.to raise_error(ArgumentError)
+    end
+
+    it 'applies 3D torque, impulse (with contact_point), and angular_impulse' do
+      scene_id, = manager.create_scene(id: 'rot3d', dimension: 3)
+      body_id, body = manager.create_rigidbody(scene_id, {
+        'mass' => 2.0,
+        'position' => { 'x' => 0.0, 'y' => 0.0, 'z' => 0.0 },
+        'inertia' => { 'x' => 2.0, 'y' => 2.0, 'z' => 2.0 },
+        'collider' => { 'type' => 'BoxCollider', 'width' => 2.0, 'height' => 2.0, 'depth' => 2.0 }
+      })
+
+      manager.add_torque(scene_id, body_id, { 'x' => 0.0, 'y' => 6.0, 'z' => 0.0 })
+      expect(body.angular_acceleration.y).to be_within(1e-9).of(3.0)
+
+      # Off-center impulse at (1, 0, 0) along +y -> r x J = (0, 0, 4), delta_w = (0, 0, 2)
+      manager.apply_impulse(scene_id, body_id, { 'x' => 0.0, 'y' => 4.0, 'z' => 0.0 }, contact_point: { 'x' => 1.0, 'y' => 0.0, 'z' => 0.0 })
+      expect(body.velocity.y).to be_within(1e-9).of(2.0)
+      expect(body.angular_velocity.z).to be_within(1e-9).of(2.0)
+
+      manager.apply_angular_impulse(scene_id, body_id, { 'x' => 2.0, 'y' => 0.0, 'z' => 0.0 })
+      expect(body.angular_velocity.x).to be_within(1e-9).of(1.0)
+
+      expect { manager.add_torque(scene_id, body_id, 5.0) }.to raise_error(ArgumentError)
+      expect { manager.apply_angular_impulse(scene_id, body_id, 5.0) }.to raise_error(ArgumentError)
+    end
+  end
 end

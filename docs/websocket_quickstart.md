@@ -90,14 +90,18 @@ ws.send(JSON.stringify({ action: "update", scene_id: "arena_3d", time_step: 0.01
 | Action | Key Fields | Description |
 | :--- | :--- | :--- |
 | `ping` | — | Health check (`pong`) |
-| `create_scene` | `scene_id` (opt.), `dimension` (`"2d"` / `"3d"`, opt.), `scene` (opt.), `cell_size` (opt.) | Create a new 2D or 3D scene |
+| `create_scene` | `scene_id` (opt.), `dimension` (`"2d"` / `"3d"`, opt.), `scene` (opt.), `cell_size` (opt.), `collision_iterations` (opt.) | Create a new 2D or 3D scene |
 | `get_scene` / `list_scenes` | `scene_id` (for `get_scene`) | Fetch scene snapshot(s) |
 | `delete_scene` | `scene_id` | Remove a scene |
-| `create_rigidbody` | `scene_id`, `rigid_body` | Add a 2D or 3D body matching the scene |
+| `create_rigidbody` | `scene_id`, `rigid_body` (`mass`, `position`, `rotation`, `orientation` (3D), `velocity`, `angular_velocity`, `drag`, `angular_drag`, `bounciness`, `static_friction`, `dynamic_friction` / `friction`, `fixed_rotation`, `inertia`, `collider`) | Add a 2D or 3D body matching the scene |
 | `get_rigidbody` / `remove_rigidbody` | `scene_id`, `rigidbody_id` | Read or remove a body |
-| `add_linear_force` | `scene_id`, `rigidbody_id`, `force` | Apply `{ x, y }` (2D) or `{ x, y, z }` (3D) force |
+| `add_linear_force` | `scene_id`, `rigidbody_id`, `force` | Apply `{ x, y }` (2D) or `{ x, y, z }` (3D) linear force |
+| `add_torque` | `scene_id`, `rigidbody_id`, `torque` | Apply scalar (2D) or `{ x, y, z }` (3D) torque |
+| `apply_impulse` | `scene_id`, `rigidbody_id`, `impulse`, `contact_point` (opt.) | Apply instantaneous linear impulse (and induced angular impulse if `contact_point` is given) |
+| `apply_angular_impulse` | `scene_id`, `rigidbody_id`, `impulse` (or `angular_impulse`) | Apply instantaneous scalar (2D) or `{ x, y, z }` (3D) angular impulse |
 | `update` (or `step`) | `scene_id`, `time_step` (opt., default `1/60`) | Step scene & broadcast |
 | `set_cell_size` | `scene_id`, `cell_size` (`null` for auto) | Configure broad-phase spatial grid cell size |
+| `set_collision_iterations` | `scene_id`, `collision_iterations` (or `iterations`, `null` for default) | Configure Sequential Impulse solver iterations |
 | `update_all` | `time_step` (opt.) | Step all scenes |
 | `save` / `load` | `scene_id`, `file_path` | Save or load 2D/3D scene JSON |
 | `subscribe` / `unsubscribe` | `scene_id` | Listen/stop listening to scene broadcasts |

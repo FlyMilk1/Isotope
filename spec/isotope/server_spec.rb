@@ -691,5 +691,168 @@ RSpec.describe Isotope::Server do
         expect(loaded['scene']['rigid_bodies'][body_id.to_s]['position']['z']).to be_within(1e-9).of(1.0)
       end
     end
+
+    it 'supports collision_iterations, torque, impulse, and angular_impulse over HTTP REST (2D and 3D)' do
+      code, created = http_request(:post, '/scenes', {
+        'scene_id' => 'rot_http_2d',
+        'collision_iterations' => 10
+      })
+      expect(code).to eq(201)
+      expect(created['scene']['collision_iterations']).to eq(10)
+
+      code, iter_res = http_request(:post, '/scenes/rot_http_2d/collision_iterations', { 'collision_iterations' => 20 })
+      expect(code).to eq(200)
+      expect(iter_res['collision_iterations']).to eq(20)
+      expect(iter_res['scene']['collision_iterations']).to eq(20)
+
+      code, body_res = http_request(:post, '/scenes/rot_http_2d/rigid_bodies', {
+        'mass' => 2.0,
+        'position' => { 'x' => 0.0, 'y' => 0.0 },
+        'friction' => 0.4,
+        'angular_drag' => 0.1,
+        'collider' => { 'type' => 'CircleCollider', 'radius' => 1.0 }
+      })
+      expect(code).to eq(201)
+      body_id = body_res['rigidbody_id']
+      expect(body_res['rigid_body']['static_friction']).to eq(0.4)
+      expect(body_res['rigid_body']['dynamic_friction']).to eq(0.4)
+      expect(body_res['rigid_body']['angular_drag']).to eq(0.1)
+
+      code, torque_res = http_request(:post, "/scenes/rot_http_2d/rigid_bodies/#{body_id}/torque", { 'torque' => 3.0 })
+      expect(code).to eq(200)
+      expect(torque_res['rigid_body']['angular_acceleration']).to be_within(1e-9).of(3.0)
+
+      code, imp_res = http_request(:post, "/scenes/rot_http_2d/rigid_bodies/#{body_id}/impulse", {
+        'impulse' => { 'x' => 0.0, 'y' => 2.0 },
+        'contact_point' => { 'x' => 1.0, 'y' => 0.0 }
+      })
+      expect(code).to eq(200)
+      expect(imp_res['rigid_body']['velocity']['y']).to be_within(1e-9).of(1.0)
+      expect(imp_res['rigid_body']['angular_velocity']).to be_within(1e-9).of(2.0)
+
+      code, ang_imp_res = http_request(:post, "/scenes/rot_http_2d/rigid_bodies/#{body_id}/angular_impulse", { 'impulse' => -0.5 })
+      expect(code).to eq(200)
+      expect(ang_imp_res['rigid_body']['angular_velocity']).to be_within(1e-9).of(1.5)
+
+      # 3D HTTP torque & angular_impulse
+      code, = http_request(:post, '/scenes', { 'scene_id' => 'rot_http_3d', 'dimension' => '3d' })
+      expect(code).to eq(201)
+      code, b3d = http_request(:post, '/scenes/rot_http_3d/rigid_bodies', {
+        'mass' => 2.0,
+        'inertia' => { 'x' => 2.0, 'y' => 2.0, 'z' => 2.0 },
+        'collider' => { 'type' => 'BoxCollider', 'width' => 2.0, 'height' => 2.0, 'depth' => 2.0 }
+      })
+      expect(code).to eq(201)
+      b3d_id = b3d['rigidbody_id']
+
+      code, t3d = http_request(:post, "/scenes/rot_http_3d/rigid_bodies/#{b3d_id}/torque", { 'x' => 0.0, 'y' => 4.0, 'z' => 0.0 })
+      expect(code).to eq(200)
+      expect(t3d['rigid_body']['angular_acceleration']['y']).to be_within(1e-9).of(2.0)
+
+      code, ai3d = http_request(:post, "/scenes/rot_http_3d/rigid_bodies/#{b3d_id}/angular_impulse", { 'x' => 2.0, 'y' => 0.0, 'z' => 0.0 })
+      expect(code).to eq(200)
+      expect(ai3d['rigid_body']['angular_velocity']['x']).to be_within(1e-9).of(1.0)
+    end
+  end
+
+  describe 'WebSocket rotation, friction, torque, impulse, and collision_iterations' do
+    it 'supports add_torque, apply_impulse, apply_angular_impulse, set_collision_iterations, and friction deceleration over WebSocket' do
+      ws = open_ws
+
+      created = ws.request({
+        'action' => 'create_scene',
+        'scene_id' => 'friction_ws',
+        'collision_iterations' => 16,
+        'scene' => {
+          'rigid_bodies' => {
+            '1' => {
+              'mass' => 'Infinity',
+              'static' => true,
+              'bounciness' => 0.0,
+              'friction' => 0.6,
+              'position' => { 'x' => 0.0, 'y' => -1.0 },
+              'collider' => { 'type' => 'RectangleCollider', 'width' => 40.0, 'height' => 2.0 }
+            },
+            '2' => {
+              'mass' => 1.0,
+              'bounciness' => 0.0,
+              'friction' => 0.6,
+              'fixed_rotation' => true,
+              'position' => { 'x' => 0.0, 'y' => 0.49 },
+              'velocity' => { 'x' => 5.0, 'y' => 0.0 },
+              'acceleration' => { 'x' => 0.0, 'y' => -9.8 },
+              'collider' => { 'type' => 'RectangleCollider', 'width' => 1.0, 'height' => 1.0 }
+            }
+          }
+        }
+      })
+      expect(created['status']).to eq('ok')
+      expect(created['scene']['collision_iterations']).to eq(16)
+
+      iter_updated = ws.request({
+        'action' => 'set_collision_iterations',
+        'scene_id' => 'friction_ws',
+        'collision_iterations' => 24
+      })
+      expect(iter_updated['status']).to eq('ok')
+      expect(iter_updated['collision_iterations']).to eq(24)
+
+      # Step and verify sliding box slows down due to Coulomb friction against floor
+      last = nil
+      10.times do
+        last = ws.request({ 'action' => 'update', 'scene_id' => 'friction_ws', 'time_step' => 0.05 })
+      end
+      expect(last['scene']['rigid_bodies']['2']['velocity']['x']).to be < 5.0
+
+      # Create a 3D scene and verify torque, off-center impulse, and quaternion orientation integration
+      ws.request({ 'action' => 'create_scene', 'scene_id' => 'spin_3d', 'dimension' => '3d' })
+      body_res = ws.request({
+        'action' => 'create_rigidbody',
+        'scene_id' => 'spin_3d',
+        'rigid_body' => {
+          'mass' => 2.0,
+          'inertia' => { 'x' => 2.0, 'y' => 2.0, 'z' => 2.0 },
+          'collider' => { 'type' => 'BoxCollider', 'width' => 2.0, 'height' => 2.0, 'depth' => 2.0 }
+        }
+      })
+      bid = body_res['rigidbody_id']
+      expect(body_res['rigid_body']['orientation']).to eq('w' => 1.0, 'x' => 0.0, 'y' => 0.0, 'z' => 0.0)
+
+      torque_res = ws.request({
+        'action' => 'add_torque',
+        'scene_id' => 'spin_3d',
+        'rigidbody_id' => bid,
+        'torque' => { 'x' => 0.0, 'y' => 4.0, 'z' => 0.0 }
+      })
+      expect(torque_res['status']).to eq('ok')
+      expect(torque_res['rigid_body']['angular_acceleration']['y']).to be_within(1e-9).of(2.0)
+
+      imp_res = ws.request({
+        'action' => 'apply_impulse',
+        'scene_id' => 'spin_3d',
+        'rigidbody_id' => bid,
+        'impulse' => { 'x' => 0.0, 'y' => 2.0, 'z' => 0.0 },
+        'contact_point' => { 'x' => 1.0, 'y' => 0.0, 'z' => 0.0 }
+      })
+      expect(imp_res['status']).to eq('ok')
+      expect(imp_res['rigid_body']['angular_velocity']['z']).to be_within(1e-9).of(1.0)
+
+      ang_imp_res = ws.request({
+        'action' => 'apply_angular_impulse',
+        'scene_id' => 'spin_3d',
+        'rigidbody_id' => bid,
+        'angular_impulse' => { 'x' => 0.0, 'y' => 2.0, 'z' => 0.0 }
+      })
+      expect(ang_imp_res['status']).to eq('ok')
+      expect(ang_imp_res['rigid_body']['angular_velocity']['y']).to be_within(1e-9).of(1.0)
+
+      stepped = ws.request({ 'action' => 'update', 'scene_id' => 'spin_3d', 'time_step' => 0.5 })
+      orient = stepped['scene']['rigid_bodies'][bid.to_s]['orientation']
+      expect(orient['w']).to be < 1.0
+      norm = Math.sqrt(orient['w']**2 + orient['x']**2 + orient['y']**2 + orient['z']**2)
+      expect(norm).to be_within(1e-6).of(1.0)
+    ensure
+      ws&.close
+    end
   end
 end

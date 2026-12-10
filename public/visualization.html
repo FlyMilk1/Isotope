@@ -443,8 +443,15 @@
           <input id="circlesCount" type="number" min="0" max="15" value="4" />
         </label>
         <label class="inline">Bounciness
-          <input id="bouncinessSlider" type="range" min="0" max="1" step="0.05" value="1" />
-          <strong id="bouncinessVal">1.00</strong>
+          <input id="bouncinessSlider" type="range" min="0" max="1" step="0.05" value="0.85" />
+          <strong id="bouncinessVal">0.85</strong>
+        </label>
+        <label class="inline">Friction
+          <input id="frictionSlider" type="range" min="0" max="1" step="0.05" value="0.35" />
+          <strong id="frictionVal">0.35</strong>
+        </label>
+        <label class="inline">
+          <input id="fixedRotationToggle" type="checkbox" /> Fixed Rot
         </label>
         <label class="inline">
           <input id="gravityToggle" type="checkbox" /> Gravity (-9.8 y)
@@ -519,12 +526,15 @@
               <th>Position (x, y)</th>
               <th>Velocity (vx, vy)</th>
               <th>Speed</th>
+              <th>Rot (rad)</th>
+              <th>&omega; (rad/s)</th>
               <th>Mass</th>
-              <th>Bounciness</th>
+              <th>Bounce</th>
+              <th>Friction</th>
             </tr>
           </thead>
           <tbody id="bodiesTableBody">
-            <tr><td colspan="8" style="color: var(--muted); text-align: center;">Waiting for Isotope scene snapshot...</td></tr>
+            <tr><td colspan="11" style="color: var(--muted); text-align: center;">Waiting for Isotope scene snapshot...</td></tr>
           </tbody>
         </table>
       </div>
@@ -572,6 +582,9 @@
       const circlesCountInput = document.getElementById('circlesCount');
       const bouncinessSlider = document.getElementById('bouncinessSlider');
       const bouncinessVal = document.getElementById('bouncinessVal');
+      const frictionSlider = document.getElementById('frictionSlider');
+      const frictionVal = document.getElementById('frictionVal');
+      const fixedRotationToggle = document.getElementById('fixedRotationToggle');
       const gravityToggle = document.getElementById('gravityToggle');
       const gridSizeSlider = document.getElementById('gridSizeSlider');
       const gridSizeVal = document.getElementById('gridSizeVal');
@@ -652,6 +665,10 @@
         return parseFloat(bouncinessSlider.value);
       }
 
+      function getFriction() {
+        return parseFloat(frictionSlider.value);
+      }
+
       function bodyColor(id) {
         const num = parseInt(String(id), 10);
         const idx = Number.isNaN(num) ? 0 : Math.abs(num - 1);
@@ -661,40 +678,34 @@
       function buildWallBodies() {
         // Keep wall bounciness at 0.0 so each dynamic body's own bounciness controls restitution
         // (Rubidium uses max(body_a.bounciness, body_b.bounciness)).
+        const mu = getFriction();
+        const wallBase = {
+          mass: 'Infinity',
+          static: true,
+          bounciness: 0.0,
+          static_friction: mu,
+          dynamic_friction: round2(mu * 0.8),
+          rotation: 0.0,
+          drag: 0.0
+        };
         return [
           {
-            mass: 'Infinity',
-            static: true,
-            bounciness: 0.0,
-            rotation: 0.0,
-            drag: 0.0,
+            ...wallBase,
             position: { x: 0.0, y: HALF_H + WALL_THICKNESS / 2 },
             collider: { type: 'RectangleCollider', width: WORLD_WIDTH + WALL_THICKNESS * 2, height: WALL_THICKNESS }
           },
           {
-            mass: 'Infinity',
-            static: true,
-            bounciness: 0.0,
-            rotation: 0.0,
-            drag: 0.0,
+            ...wallBase,
             position: { x: 0.0, y: -(HALF_H + WALL_THICKNESS / 2) },
             collider: { type: 'RectangleCollider', width: WORLD_WIDTH + WALL_THICKNESS * 2, height: WALL_THICKNESS }
           },
           {
-            mass: 'Infinity',
-            static: true,
-            bounciness: 0.0,
-            rotation: 0.0,
-            drag: 0.0,
+            ...wallBase,
             position: { x: -(HALF_W + WALL_THICKNESS / 2), y: 0.0 },
             collider: { type: 'RectangleCollider', width: WALL_THICKNESS, height: WORLD_HEIGHT + WALL_THICKNESS * 4 }
           },
           {
-            mass: 'Infinity',
-            static: true,
-            bounciness: 0.0,
-            rotation: 0.0,
-            drag: 0.0,
+            ...wallBase,
             position: { x: HALF_W + WALL_THICKNESS / 2, y: 0.0 },
             collider: { type: 'RectangleCollider', width: WALL_THICKNESS, height: WORLD_HEIGHT + WALL_THICKNESS * 4 }
           }
@@ -775,14 +786,20 @@
 
         const angle = randRange(0, Math.PI * 2);
         const speed = randRange(3.5, 9.5);
+        const mu = getFriction();
+        const fixedRot = fixedRotationToggle.checked;
 
         return {
           mass,
           static: false,
           bounciness: getBounciness(),
-          rotation: 0.0,
-          angular_velocity: 0.0,
+          static_friction: mu,
+          dynamic_friction: round2(mu * 0.8),
+          fixed_rotation: fixedRot,
+          rotation: fixedRot ? 0.0 : round2(randRange(-Math.PI, Math.PI)),
+          angular_velocity: fixedRot ? 0.0 : round2(randRange(-3.0, 3.0)),
           drag: 0.0,
+          angular_drag: 0.02,
           position,
           velocity: {
             x: round2(Math.cos(angle) * speed),
@@ -992,7 +1009,7 @@
         }
 
         if (dynamicEntries.length === 0) {
-          bodiesTableBody.innerHTML = '<tr><td colspan="8" style="color: var(--muted); text-align: center;">No dynamic bodies in scene.</td></tr>';
+          bodiesTableBody.innerHTML = '<tr><td colspan="11" style="color: var(--muted); text-align: center;">No dynamic bodies in scene.</td></tr>';
           return;
         }
 
@@ -1008,8 +1025,11 @@
           const vx = body.velocity ? body.velocity.x : 0;
           const vy = body.velocity ? body.velocity.y : 0;
           const speed = Math.hypot(vx, vy).toFixed(2);
+          const rot = Number(body.rotation ?? 0).toFixed(2);
+          const omega = Number(body.angular_velocity ?? 0).toFixed(2);
           const mass = Number(body.mass).toFixed(2);
           const bounce = Number(body.bounciness ?? 0).toFixed(2);
+          const mu = Number(body.dynamic_friction ?? body.static_friction ?? 0).toFixed(2);
           const color = bodyColor(id);
 
           return `<tr>
@@ -1019,8 +1039,11 @@
             <td>(${px}, ${py})</td>
             <td>(${vx.toFixed(2)}, ${vy.toFixed(2)})</td>
             <td>${speed}</td>
+            <td>${rot}</td>
+            <td>${omega}</td>
             <td>${mass}</td>
             <td>${bounce}</td>
+            <td>${mu}</td>
           </tr>`;
         }).join('');
 
@@ -1377,8 +1400,18 @@
               hx = Number(col.radius) || 0;
               hy = hx;
             } else if (col.type === 'RectangleCollider') {
-              hx = (Number(col.width) || 0) / 2;
-              hy = (Number(col.height) || 0) / 2;
+              const hw = (Number(col.width) || 0) / 2;
+              const hh = (Number(col.height) || 0) / 2;
+              const rot = Number(body.rotation) || 0;
+              if (rot === 0) {
+                hx = hw;
+                hy = hh;
+              } else {
+                const c = Math.abs(Math.cos(rot));
+                const s = Math.abs(Math.sin(rot));
+                hx = hw * c + hh * s;
+                hy = hw * s + hh * c;
+              }
             }
             if (hx <= 0 || hy <= 0) continue;
 
@@ -1443,12 +1476,17 @@
           const cy = toY(body.position.y);
           const wPx = col.width * scale;
           const hPx = col.height * scale;
+          const rot = Number(body.rotation) || 0;
 
+          ctx.save();
+          ctx.translate(cx, cy);
+          if (rot !== 0) ctx.rotate(-rot);
           ctx.fillStyle = '#1d2942';
           ctx.strokeStyle = '#3b4f7a';
           ctx.lineWidth = 1.5;
-          ctx.fillRect(cx - wPx / 2, cy - hPx / 2, wPx, hPx);
-          ctx.strokeRect(cx - wPx / 2, cy - hPx / 2, wPx, hPx);
+          ctx.fillRect(-wPx / 2, -hPx / 2, wPx, hPx);
+          ctx.strokeRect(-wPx / 2, -hPx / 2, wPx, hPx);
+          ctx.restore();
         }
 
         // 2. Render motion trails
@@ -1470,16 +1508,19 @@
           }
         }
 
-        // 3. Render dynamic bodies (squares & circles)
+        // 3. Render dynamic bodies (rotated squares & spinning circles)
         for (const [id, body] of entries) {
           if (body.static || !body.collider || !body.position) continue;
           const col = body.collider;
           const cx = toX(body.position.x);
           const cy = toY(body.position.y);
+          const rot = Number(body.rotation) || 0;
           const color = bodyColor(id);
           const flash = impactFlashes.get(id) || 0;
 
           ctx.save();
+          ctx.translate(cx, cy);
+          ctx.rotate(-rot);
           if (flash > 0) {
             ctx.shadowColor = '#ffffff';
             ctx.shadowBlur = 14 * flash;
@@ -1488,7 +1529,7 @@
           if (col.type === 'CircleCollider') {
             const rPx = col.radius * scale;
             ctx.beginPath();
-            ctx.arc(cx, cy, rPx, 0, Math.PI * 2);
+            ctx.arc(0, 0, rPx, 0, Math.PI * 2);
             ctx.fillStyle = color;
             ctx.globalAlpha = 0.28 + flash * 0.45;
             ctx.fill();
@@ -1496,16 +1537,24 @@
             ctx.lineWidth = 2.2 + flash * 1.6;
             ctx.strokeStyle = flash > 0.35 ? '#ffffff' : color;
             ctx.stroke();
+
+            // Orientation spoke so circle spin is clearly visible
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.lineTo(rPx, 0);
+            ctx.lineWidth = 1.6;
+            ctx.strokeStyle = 'rgba(248, 250, 252, 0.72)';
+            ctx.stroke();
           } else if (col.type === 'RectangleCollider') {
             const wPx = col.width * scale;
             const hPx = col.height * scale;
             ctx.fillStyle = color;
             ctx.globalAlpha = 0.28 + flash * 0.45;
-            ctx.fillRect(cx - wPx / 2, cy - hPx / 2, wPx, hPx);
+            ctx.fillRect(-wPx / 2, -hPx / 2, wPx, hPx);
             ctx.globalAlpha = 1.0;
             ctx.lineWidth = 2.2 + flash * 1.6;
             ctx.strokeStyle = flash > 0.35 ? '#ffffff' : color;
-            ctx.strokeRect(cx - wPx / 2, cy - hPx / 2, wPx, hPx);
+            ctx.strokeRect(-wPx / 2, -hPx / 2, wPx, hPx);
           }
           ctx.restore();
 
@@ -1588,6 +1637,10 @@
 
       bouncinessSlider.addEventListener('input', () => {
         bouncinessVal.textContent = Number(bouncinessSlider.value).toFixed(2);
+      });
+
+      frictionSlider.addEventListener('input', () => {
+        frictionVal.textContent = Number(frictionSlider.value).toFixed(2);
       });
 
       async function sendCellSize(cellSize) {

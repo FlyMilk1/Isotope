@@ -52,6 +52,9 @@ module Isotope
             scene_data = payload['scene'] || (payload['rigid_bodies'] ? { 'rigid_bodies' => payload['rigid_bodies'] } : nil)
             kwargs = { id: payload['scene_id'] || payload['id'], scene_data: scene_data }
             kwargs[:cell_size] = payload['cell_size'] if payload.key?('cell_size')
+            if payload.key?('collision_iterations')
+              kwargs[:collision_iterations] = payload['collision_iterations']
+            end
             dimension = extract_scene_dimension(payload)
             kwargs[:dimension] = dimension unless dimension.nil?
             scene_id, scene = @scene_manager.create_scene(**kwargs)
@@ -100,6 +103,25 @@ module Isotope
           serialized = Serializer.serialize_scene(scene)
           @ws_handler&.broadcast(scene_id, { 'event' => 'scene_updated', 'scene_id' => scene_id, 'scene' => serialized })
           json_response(200, { 'status' => 'ok', 'scene_id' => scene_id, 'cell_size' => scene.cell_size, 'scene' => serialized })
+        in ['POST', 3, 'collision_iterations', nil]
+          payload = parse_json_body(env)
+          unless payload.key?('collision_iterations') || payload.key?('iterations')
+            raise ArgumentError, 'Missing required parameter: collision_iterations or iterations'
+          end
+
+          raw_iterations = payload.key?('collision_iterations') ? payload['collision_iterations'] : payload['iterations']
+          scene = @scene_manager.set_collision_iterations(scene_id, raw_iterations)
+          serialized = Serializer.serialize_scene(scene)
+          @ws_handler&.broadcast(scene_id, { 'event' => 'scene_updated', 'scene_id' => scene_id, 'scene' => serialized })
+          json_response(
+            200,
+            {
+              'status' => 'ok',
+              'scene_id' => scene_id,
+              'collision_iterations' => scene.collision_iterations,
+              'scene' => serialized
+            }
+          )
         in ['POST', 3, 'save', nil]
           payload = parse_json_body(env)
           file_path = payload['file_path'] || payload['path']
@@ -163,6 +185,65 @@ module Isotope
           raise ArgumentError, 'Missing required parameter: force' if force.nil?
 
           body = @scene_manager.add_linear_force(scene_id, norm_body_id, force)
+          json_response(
+            200,
+            {
+              'status' => 'ok',
+              'scene_id' => scene_id,
+              'rigidbody_id' => norm_body_id,
+              'rigid_body' => Serializer.serialize_rigidbody(body, id: norm_body_id)
+            }
+          )
+        in ['POST', 5, 'rigid_bodies', 'torque']
+          payload = parse_json_body(env)
+          norm_body_id = @scene_manager.normalize_id(segments[3])
+          torque = if payload.key?('torque')
+                     payload['torque']
+                   elsif payload.key?('x') && payload.key?('y') && payload.key?('z')
+                     payload
+                   end
+          raise ArgumentError, 'Missing required parameter: torque' if torque.nil?
+
+          body = @scene_manager.add_torque(scene_id, norm_body_id, torque)
+          json_response(
+            200,
+            {
+              'status' => 'ok',
+              'scene_id' => scene_id,
+              'rigidbody_id' => norm_body_id,
+              'rigid_body' => Serializer.serialize_rigidbody(body, id: norm_body_id)
+            }
+          )
+        in ['POST', 5, 'rigid_bodies', 'impulse']
+          payload = parse_json_body(env)
+          norm_body_id = @scene_manager.normalize_id(segments[3])
+          impulse = payload['impulse'] || (payload.key?('x') && payload.key?('y') ? payload : nil)
+          raise ArgumentError, 'Missing required parameter: impulse' if impulse.nil?
+
+          contact_point = payload.key?('contact_point') ? payload['contact_point'] : payload['point']
+          body = @scene_manager.apply_impulse(scene_id, norm_body_id, impulse, contact_point: contact_point)
+          json_response(
+            200,
+            {
+              'status' => 'ok',
+              'scene_id' => scene_id,
+              'rigidbody_id' => norm_body_id,
+              'rigid_body' => Serializer.serialize_rigidbody(body, id: norm_body_id)
+            }
+          )
+        in ['POST', 5, 'rigid_bodies', 'angular_impulse']
+          payload = parse_json_body(env)
+          norm_body_id = @scene_manager.normalize_id(segments[3])
+          impulse = if payload.key?('impulse')
+                      payload['impulse']
+                    elsif payload.key?('angular_impulse')
+                      payload['angular_impulse']
+                    elsif payload.key?('x') && payload.key?('y') && payload.key?('z')
+                      payload
+                    end
+          raise ArgumentError, 'Missing required parameter: impulse' if impulse.nil?
+
+          body = @scene_manager.apply_angular_impulse(scene_id, norm_body_id, impulse)
           json_response(
             200,
             {

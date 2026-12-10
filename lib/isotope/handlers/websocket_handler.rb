@@ -115,10 +115,18 @@ module Isotope
           handle_remove_rigidbody(client, msg)
         when 'add_linear_force'
           handle_add_linear_force(msg)
+        when 'add_torque'
+          handle_add_torque(msg)
+        when 'apply_impulse'
+          handle_apply_impulse(msg)
+        when 'apply_angular_impulse'
+          handle_apply_angular_impulse(msg)
         when 'update', 'update_scene', 'step'
           handle_update_scene(client, action, msg)
         when 'set_cell_size'
           handle_set_cell_size(client, msg)
+        when 'set_collision_iterations'
+          handle_set_collision_iterations(client, msg)
         when 'update_all'
           handle_update_all(client, msg)
         when 'save', 'save_scene'
@@ -152,6 +160,9 @@ module Isotope
         scene_data = msg['scene'] || (msg['rigid_bodies'] ? { 'rigid_bodies' => msg['rigid_bodies'] } : nil)
         kwargs = { id: msg['scene_id'] || msg['id'], scene_data: scene_data }
         kwargs[:cell_size] = msg['cell_size'] if msg.key?('cell_size')
+        if msg.key?('collision_iterations')
+          kwargs[:collision_iterations] = msg['collision_iterations']
+        end
         dimension = extract_scene_dimension(msg)
         kwargs[:dimension] = dimension unless dimension.nil?
         scene_id, scene = @scene_manager.create_scene(**kwargs)
@@ -249,6 +260,49 @@ module Isotope
         }
       end
 
+      def handle_add_torque(msg)
+        norm_scene_id = @scene_manager.normalize_id(require_param(msg, 'scene_id'))
+        norm_body_id = @scene_manager.normalize_id(require_param(msg, 'rigidbody_id', 'body_id', 'id'))
+        torque = require_param(msg, 'torque')
+        body = @scene_manager.add_torque(norm_scene_id, norm_body_id, torque)
+        {
+          'status' => 'ok',
+          'action' => 'add_torque',
+          'scene_id' => norm_scene_id,
+          'rigidbody_id' => norm_body_id,
+          'rigid_body' => Serializer.serialize_rigidbody(body, id: norm_body_id)
+        }
+      end
+
+      def handle_apply_impulse(msg)
+        norm_scene_id = @scene_manager.normalize_id(require_param(msg, 'scene_id'))
+        norm_body_id = @scene_manager.normalize_id(require_param(msg, 'rigidbody_id', 'body_id', 'id'))
+        impulse = require_param(msg, 'impulse')
+        contact_point = msg.key?('contact_point') ? msg['contact_point'] : msg['point']
+        body = @scene_manager.apply_impulse(norm_scene_id, norm_body_id, impulse, contact_point: contact_point)
+        {
+          'status' => 'ok',
+          'action' => 'apply_impulse',
+          'scene_id' => norm_scene_id,
+          'rigidbody_id' => norm_body_id,
+          'rigid_body' => Serializer.serialize_rigidbody(body, id: norm_body_id)
+        }
+      end
+
+      def handle_apply_angular_impulse(msg)
+        norm_scene_id = @scene_manager.normalize_id(require_param(msg, 'scene_id'))
+        norm_body_id = @scene_manager.normalize_id(require_param(msg, 'rigidbody_id', 'body_id', 'id'))
+        impulse = require_param(msg, 'impulse', 'angular_impulse')
+        body = @scene_manager.apply_angular_impulse(norm_scene_id, norm_body_id, impulse)
+        {
+          'status' => 'ok',
+          'action' => 'apply_angular_impulse',
+          'scene_id' => norm_scene_id,
+          'rigidbody_id' => norm_body_id,
+          'rigid_body' => Serializer.serialize_rigidbody(body, id: norm_body_id)
+        }
+      end
+
       def handle_update_scene(client, action, msg)
         norm_scene_id = @scene_manager.normalize_id(require_param(msg, 'scene_id', 'id'))
         dt = extract_time_step(msg)
@@ -295,6 +349,35 @@ module Isotope
           'action' => 'set_cell_size',
           'scene_id' => norm_scene_id,
           'cell_size' => scene.cell_size,
+          'scene' => serialized_scene
+        }
+      end
+
+      def handle_set_collision_iterations(client, msg)
+        norm_scene_id = @scene_manager.normalize_id(require_param(msg, 'scene_id', 'id'))
+        unless msg.key?('collision_iterations') || msg.key?('iterations')
+          raise ArgumentError, 'Missing required parameter: collision_iterations or iterations'
+        end
+
+        raw_iterations = msg.key?('collision_iterations') ? msg['collision_iterations'] : msg['iterations']
+        scene = @scene_manager.set_collision_iterations(norm_scene_id, raw_iterations)
+        serialized_scene = Serializer.serialize_scene(scene)
+
+        broadcast(
+          norm_scene_id,
+          {
+            'event' => 'scene_updated',
+            'scene_id' => norm_scene_id,
+            'scene' => serialized_scene
+          },
+          exclude: client
+        )
+
+        {
+          'status' => 'ok',
+          'action' => 'set_collision_iterations',
+          'scene_id' => norm_scene_id,
+          'collision_iterations' => scene.collision_iterations,
           'scene' => serialized_scene
         }
       end

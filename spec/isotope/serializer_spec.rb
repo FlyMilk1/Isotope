@@ -300,4 +300,134 @@ RSpec.describe Isotope::Serializer do
       expect { described_class.build_vector3('bad') }.to raise_error(ArgumentError)
     end
   end
+
+  describe 'Rubidium 0.2.0 rotation, friction, orientation, inertia, and solver settings' do
+    it 'preserves friction, angular_drag, fixed_rotation, and custom inertia on 2D bodies' do
+      scene = described_class.build_scene({
+        'collision_iterations' => 16,
+        'rigid_bodies' => {
+          '1' => {
+            'mass' => 2.0,
+            'position' => { 'x' => 0, 'y' => 0 },
+            'rotation' => Math::PI / 4,
+            'static_friction' => 0.6,
+            'dynamic_friction' => 0.4,
+            'angular_drag' => 0.15,
+            'fixed_rotation' => false,
+            'inertia' => 5.5,
+            'collider' => { 'type' => 'RectangleCollider', 'width' => 4.0, 'height' => 2.0 }
+          },
+          '2' => {
+            'mass' => 1.0,
+            'position' => { 'x' => 3, 'y' => 0 },
+            'friction' => 0.5,
+            'fixed_rotation' => true,
+            'collider' => { 'type' => 'CircleCollider', 'radius' => 1.0 }
+          }
+        }
+      })
+
+      expect(scene.collision_iterations).to eq(16)
+
+      b1 = scene.get_rigidbody(1)
+      expect(b1.static_friction).to eq(0.6)
+      expect(b1.dynamic_friction).to eq(0.4)
+      expect(b1.angular_drag).to eq(0.15)
+      expect(b1.fixed_rotation).to be(false)
+      expect(b1.custom_inertia).to eq(5.5)
+      expect(b1.inertia).to eq(5.5)
+
+      b2 = scene.get_rigidbody(2)
+      expect(b2.static_friction).to eq(0.5)
+      expect(b2.dynamic_friction).to eq(0.5)
+      expect(b2.fixed_rotation).to be(true)
+      expect(b2.inertia).to eq(Float::INFINITY)
+
+      serialized = described_class.serialize_scene(scene)
+      expect(serialized['collision_iterations']).to eq(16)
+      expect(serialized['rigid_bodies']['1']['static_friction']).to eq(0.6)
+      expect(serialized['rigid_bodies']['1']['dynamic_friction']).to eq(0.4)
+      expect(serialized['rigid_bodies']['1']['angular_drag']).to eq(0.15)
+      expect(serialized['rigid_bodies']['1']['fixed_rotation']).to be(false)
+      expect(serialized['rigid_bodies']['1']['inertia']).to eq(5.5)
+      expect(serialized['rigid_bodies']['2']['static_friction']).to eq(0.5)
+      expect(serialized['rigid_bodies']['2']['dynamic_friction']).to eq(0.5)
+      expect(serialized['rigid_bodies']['2']['fixed_rotation']).to be(true)
+      expect(serialized['rigid_bodies']['2']).not_to have_key('inertia')
+    end
+
+    it 'preserves 3D orientation quaternion, friction, angular_drag, fixed_rotation, and custom inertia' do
+      q = Rubidium::Quaternion.from_axis_angle(Rubidium::Vector3.new(0, 1, 0), Math::PI / 2)
+      body = described_class.build_rigidbody(
+        {
+          mass: 3.0,
+          position: [1, 2, 3],
+          orientation: [q.w, q.x, q.y, q.z],
+          friction: 0.7,
+          dynamic_friction: 0.45,
+          angular_drag: 0.08,
+          fixed_rotation: false,
+          inertia: { x: 2.0, y: 3.0, z: 4.0 },
+          collider: { type: 'BoxCollider', width: 2.0, height: 1.0, depth: 1.0 }
+        },
+        dimension: 3
+      )
+
+      expect(body).to be_a(Rubidium::RigidBody3d)
+      expect(body.orientation.w).to be_within(1e-9).of(q.w)
+      expect(body.orientation.y).to be_within(1e-9).of(q.y)
+      expect(body.static_friction).to eq(0.7)
+      expect(body.dynamic_friction).to eq(0.45)
+      expect(body.angular_drag).to eq(0.08)
+      expect(body.custom_inertia).to eq(Rubidium::Vector3.new(2.0, 3.0, 4.0))
+
+      serialized = described_class.serialize_rigidbody(body)
+      expect(serialized['orientation']['w']).to be_within(1e-9).of(q.w)
+      expect(serialized['orientation']['y']).to be_within(1e-9).of(q.y)
+      expect(serialized['static_friction']).to eq(0.7)
+      expect(serialized['dynamic_friction']).to eq(0.45)
+      expect(serialized['angular_drag']).to eq(0.08)
+      expect(serialized['inertia']).to eq('x' => 2.0, 'y' => 3.0, 'z' => 4.0)
+    end
+
+    it 'infers 3D dimension from orientation quaternion and computes rotation-aware effective_cell_size' do
+      q = Rubidium::Quaternion.from_axis_angle(Rubidium::Vector3.new(0, 0, 1), Math::PI / 4)
+      scene3d = described_class.build_scene({
+        'rigid_bodies' => [
+          {
+            'position' => { 'x' => 0, 'y' => 0, 'z' => 0 },
+            'orientation' => { 'w' => q.w, 'x' => q.x, 'y' => q.y, 'z' => q.z },
+            'collider' => { 'type' => 'BoxCollider', 'width' => 2.0, 'height' => 2.0, 'depth' => 2.0 }
+          }
+        ]
+      })
+      expect(scene3d).to be_a(Rubidium::Scene3D)
+      # Rotated 45 degrees around Z: width/height AABB grows to 2 * sqrt(2) ~= 2.8284
+      expect(described_class.effective_cell_size(scene3d)).to be_within(1e-6).of(2.0 * Math.sqrt(2.0))
+
+      scene2d = described_class.build_scene({
+        'rigid_bodies' => [
+          {
+            'position' => { 'x' => 0, 'y' => 0 },
+            'rotation' => Math::PI / 4,
+            'collider' => { 'type' => 'RectangleCollider', 'width' => 2.0, 'height' => 2.0 }
+          }
+        ]
+      })
+      expect(described_class.effective_cell_size(scene2d)).to be_within(1e-6).of(2.0 * Math.sqrt(2.0))
+    end
+
+    it 'builds quaternions and validates collision_iterations and scalar inputs' do
+      q = described_class.build_quaternion({ w: 1, x: 0, y: 0, z: 0 })
+      expect(q).to eq(Rubidium::Quaternion.identity)
+      expect(described_class.build_quaternion([1, 0, 0, 0])).to eq(Rubidium::Quaternion.identity)
+      expect(described_class.build_scalar(3.5)).to eq(3.5)
+
+      expect { described_class.build_quaternion([1, 0]) }.to raise_error(ArgumentError)
+      expect { described_class.build_scalar('nope') }.to raise_error(ArgumentError)
+      expect { described_class.build_scene({ 'collision_iterations' => 0 }) }.to raise_error(ArgumentError)
+      expect { described_class.build_scene({ 'collision_iterations' => -5 }) }.to raise_error(ArgumentError)
+      expect { described_class.build_scene({ 'collision_iterations' => 1.5 }) }.to raise_error(ArgumentError)
+    end
+  end
 end
